@@ -81,6 +81,8 @@ fun ToskerApp(
                 onCheckNow = { viewModel.checkStravaAndAddTask() }
             ),
             onSaveJournal = viewModel::saveJournal,
+            loadJournalDraft = viewModel::loadJournalDraft,
+            saveJournalDraft = viewModel::saveJournalDraft,
             onSyncNow = viewModel::syncSettings,
             onRunShortcut = viewModel::runShortcut,
             onSaveShortcut = viewModel::saveShortcut,

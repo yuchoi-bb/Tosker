@@ -316,6 +316,20 @@ class SettingsStore(context: Context) {
     }
 
     /** 지오펜스가 "오늘 그 장소에 들렀다"고 적어 두는 날짜 (yyyy-MM-dd) */
+    /**
+     * 한 줄 일기 임시 보관.
+     * 저장을 누르지 않고 닫거나 앱이 꺼져도 적던 글이 날아가지 않게 한다.
+     * 빈 문자열을 넣으면 지운다.
+     */
+    fun saveJournalDraft(date: String, text: String) {
+        prefs.edit().apply {
+            if (text.isBlank()) remove("journal_draft_$date") else putString("journal_draft_$date", text)
+        }.apply()
+    }
+
+    fun loadJournalDraft(date: String): String? =
+        prefs.getString("journal_draft_$date", null)?.takeIf { it.isNotBlank() }
+
     fun loadStravaVisitDate(): String? = prefs.getString(KEY_STRAVA_VISIT, null)
 
     fun saveStravaVisitDate(date: String) {

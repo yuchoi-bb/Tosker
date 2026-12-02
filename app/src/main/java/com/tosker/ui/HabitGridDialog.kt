@@ -34,11 +34,34 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tosker.viewmodel.HabitGridState
 import com.tosker.viewmodel.HabitMarkState
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 
 /** 한 것(V) 표시 색 */
 private val DONE_COLOR = Color(0xFF2E7D32)
+
+/** 토요일 날짜 색 */
+private val SATURDAY_COLOR = Color(0xFF1565C0)
+/** 일요일 날짜 색 */
+private val SUNDAY_COLOR = Color(0xFFC62828)
+
+/**
+ * 쓰고 있는 한 줄 일기.
+ * 닫을 때 저장할지 물어보려면 바깥에서도 내용을 봐야 하므로 위로 끌어올렸다.
+ */
+@Stable
+private class JournalDraft(initialDate: LocalDate) {
+    var date by mutableStateOf(initialDate)
+    var text by mutableStateOf("")
+}
+
+/** 토·일은 달력처럼 파랑·빨강으로 적는다. 평일은 null(기본색). */
+private fun weekendColor(date: LocalDate): Color? = when (date.dayOfWeek) {
+    DayOfWeek.SATURDAY -> SATURDAY_COLOR
+    DayOfWeek.SUNDAY -> SUNDAY_COLOR
+    else -> null
+}
 
 private val LABEL_WIDTH = 86.dp
 private val CELL_SIZE = 26.dp
@@ -59,6 +82,8 @@ fun HabitGridDialog(
     onDeleteHabit: (title: String, alsoRecords: Boolean) -> Unit,
     onRenameHabit: (oldTitle: String, newTitle: String) -> Unit,
     onSaveJournal: (date: LocalDate, text: String) -> Unit,
+    loadJournalDraft: (LocalDate) -> String?,
+    saveJournalDraft: (LocalDate, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     if (state is HabitGridState.Hidden) return
@@ -67,8 +92,32 @@ fun HabitGridDialog(
     // 수정 창을 띄운 습관 이름
     var editingHabit by remember { mutableStateOf<String?>(null) }
 
+    val today = LocalDate.now()
+    val draft = remember { JournalDraft(today) }
+    val loaded = state as? HabitGridState.Loaded
+
+    // 보는 달이 바뀌면 고른 날짜를 그달로 옮긴다.
+    LaunchedEffect(loaded?.month) {
+        val month = loaded?.month ?: return@LaunchedEffect
+        draft.date = if (YearMonth.from(today) == month) today else month.atDay(1)
+    }
+    // 날짜나 서버 기록이 바뀌면 보여줄 글을 다시 정한다.
+    // 쓰다 만 글(임시 보관본)이 있으면 그걸 먼저 띄운다.
+    LaunchedEffect(draft.date, loaded?.journal) {
+        draft.text = loadJournalDraft(draft.date)
+            ?: loaded?.journal?.get(draft.date)?.text.orEmpty()
+    }
+
+    var askSave by remember { mutableStateOf(false) }
+    // 저장 안 한 글이 있으면 바로 닫지 않고 물어본다.
+    // 글자를 칠 때마다 격자까지 다시 그리지 않도록, 누를 때 그 자리에서 비교한다.
+    val requestClose: () -> Unit = {
+        val savedText = loaded?.journal?.get(draft.date)?.text.orEmpty()
+        if (draft.text.trim() != savedText.trim()) askSave = true else onDismiss()
+    }
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -99,7 +148,7 @@ fun HabitGridDialog(
                                 tint = MaterialTheme.colorScheme.outline
                             )
                         }
-                        IconButton(onClick = onDismiss) {
+                        IconButton(onClick = requestClose) {
                             Icon(
                                 Icons.Default.Close,
                                 contentDescription = "닫기",
@@ -162,6 +211,8 @@ fun HabitGridDialog(
                         JournalSection(
                             state = state,
                             enabled = journalEnabled,
+                            draft = draft,
+                            onDraftChange = saveJournalDraft,
                             onSave = onSaveJournal
                         )
                     }
@@ -187,6 +238,36 @@ fun HabitGridDialog(
         )
     }
 
+    if (askSave) {
+        AlertDialog(
+            onDismissRequest = { askSave = false },
+            title = { Text("저장할까요?") },
+            text = {
+                Text(
+                    "${draft.date.monthValue}월 ${draft.date.dayOfMonth}일 한 줄 일기를 " +
+                            "아직 저장하지 않았습니다. 그냥 닫아도 쓰던 글은 남아 있다가 " +
+                            "다음에 열면 다시 보입니다."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSaveJournal(draft.date, draft.text)
+                    askSave = false
+                    onDismiss()
+                }) { Text("저장하고 닫기") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { askSave = false }) { Text("계속 쓰기") }
+                    TextButton(onClick = {
+                        askSave = false
+                        onDismiss()
+                    }) { Text("그냥 닫기") }
+                }
+            }
+        )
+    }
+
     if (showAddHabit) {
         AddHabitDialog(
             onAdd = {
@@ -203,6 +284,8 @@ fun HabitGridDialog(
 private fun JournalSection(
     state: HabitGridState.Loaded,
     enabled: Boolean,
+    draft: JournalDraft,
+    onDraftChange: (LocalDate, String) -> Unit,
     onSave: (LocalDate, String) -> Unit
 ) {
     Text(
@@ -220,16 +303,9 @@ private fun JournalSection(
         return
     }
 
-    val today = LocalDate.now()
-    // 이번 달을 보고 있으면 오늘, 아니면 그달 1일을 기본으로 고른다.
-    var pickedDate by remember(state.month) {
-        mutableStateOf(
-            if (YearMonth.from(today) == state.month) today else state.month.atDay(1)
-        )
-    }
-    var text by remember(pickedDate, state.journal) {
-        mutableStateOf(state.journal[pickedDate]?.text.orEmpty())
-    }
+    // 고른 날짜와 쓰던 글은 바깥(HabitGridDialog)에서 들고 있다.
+    // 닫을 때 저장 여부를 물어보려면 거기서도 봐야 하기 때문이다.
+    val pickedDate = draft.date
 
     val journalScroll = rememberScrollState()
     val density = LocalDensity.current
@@ -267,22 +343,28 @@ private fun JournalSection(
                             else -> Color.Transparent
                         }
                     )
-                    .clickable { pickedDate = date }
+                    .clickable { draft.date = date }
             ) {
                 Text(
                     text = day.toString(),
                     fontSize = 10.sp,
                     fontWeight = if (selected || written) FontWeight.Bold else FontWeight.Normal,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurface
+                    color = when {
+                        selected -> MaterialTheme.colorScheme.onPrimary
+                        else -> weekendColor(date) ?: MaterialTheme.colorScheme.onSurface
+                    }
                 )
             }
         }
     }
 
     OutlinedTextField(
-        value = text,
-        onValueChange = { text = it },
+        value = draft.text,
+        onValueChange = {
+            draft.text = it
+            // 저장을 누르지 않아도 글이 날아가지 않도록 바로 적어 둔다.
+            onDraftChange(pickedDate, it)
+        },
         label = {
             Text("${pickedDate.monthValue}월 ${pickedDate.dayOfMonth}일 — 기억할 한 줄")
         },
@@ -297,7 +379,7 @@ private fun JournalSection(
         horizontalArrangement = Arrangement.End
     ) {
         TextButton(onClick = {
-            onSave(pickedDate, text)
+            onSave(pickedDate, draft.text)
             // 저장한 뒤에도 커서를 입력칸에 둬서 이어서 쓸 수 있게 한다.
             focusRequester.requestFocus()
         }) { Text("저장") }
@@ -314,7 +396,7 @@ private fun JournalSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { pickedDate = entry.date }
+                        .clickable { draft.date = entry.date }
                         .padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -322,7 +404,7 @@ private fun JournalSection(
                         text = "${entry.date.dayOfMonth}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = weekendColor(entry.date) ?: MaterialTheme.colorScheme.primary,
                         modifier = Modifier.width(22.dp),
                         textAlign = TextAlign.End
                     )
@@ -428,8 +510,11 @@ private fun HabitGrid(
                             text = date.dayOfMonth.toString(),
                             fontSize = 9.sp,
                             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isToday) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outline
+                            // 오늘 > 토·일 > 평일 순으로 색을 정한다.
+                            color = when {
+                                isToday -> MaterialTheme.colorScheme.primary
+                                else -> weekendColor(date) ?: MaterialTheme.colorScheme.outline
+                            }
                         )
                     }
                 }

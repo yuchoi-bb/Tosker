@@ -832,8 +832,22 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
                             val definition = tasks.firstOrNull {
                                 it.status != "completed" && it.due.isNullOrBlank()
                             }
-                            HabitDef(definition?.id ?: tasks.first().id.orEmpty(), title)
+                            definition to HabitDef(
+                                definition?.id ?: tasks.first().id.orEmpty(),
+                                title
+                            )
                         }
+                        // 줄 순서가 열 때마다 바뀌지 않도록 못박는다.
+                        // Google Tasks 목록에 보이는 순서(position)를 그대로 따르고,
+                        // 정의 할일이 없는 것은 뒤에 이름순으로 둔다.
+                        .sortedWith(
+                            compareBy(
+                                { if (it.first?.position.isNullOrBlank()) 1 else 0 },
+                                { it.first?.position.orEmpty() },
+                                { it.second.title }
+                            )
+                        )
+                        .map { it.second }
 
                     // 날짜가 붙은 할일만 그달의 기록으로 본다.
                     //  - 완료            → 한 것(V)
@@ -1056,6 +1070,14 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
      * 이미 그 날짜 글이 있으면 내용을 바꾸고, 없으면 새로 만든다.
      * 빈 글로 저장하면 그날 기록을 지운다.
      */
+    /** 저장을 누르지 않고 닫아도 글이 사라지지 않도록 임시로 적어 둔다. */
+    fun saveJournalDraft(date: LocalDate, text: String) {
+        settingsStore.saveJournalDraft(date.toString(), text)
+    }
+
+    fun loadJournalDraft(date: LocalDate): String? =
+        settingsStore.loadJournalDraft(date.toString())
+
     fun saveJournal(date: LocalDate, text: String) {
         val state = _uiState.value
         val listId = state.journalListId ?: return
@@ -1097,6 +1119,8 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             if (result.isSuccess) {
+                // 올라갔으니 임시 보관본은 지운다.
+                settingsStore.saveJournalDraft(date.toString(), "")
                 _uiState.update { ui ->
                     val current = ui.habitGridState as? HabitGridState.Loaded ?: return@update ui
                     val next = current.journal.toMutableMap()

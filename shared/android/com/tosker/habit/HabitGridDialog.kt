@@ -1,4 +1,4 @@
-package com.tosker.ui
+package com.tosker.habit
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,8 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.tosker.viewmodel.HabitGridState
-import com.tosker.viewmodel.HabitMarkState
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth

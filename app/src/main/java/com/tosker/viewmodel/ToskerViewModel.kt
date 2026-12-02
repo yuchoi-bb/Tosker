@@ -22,6 +22,9 @@ import com.tosker.ai.ExtractedEvent
 import com.tosker.ai.GeminiClient
 import com.tosker.settings.CategoryDefaults
 import com.tosker.settings.ListConfig
+import com.tosker.habit.HabitController
+import com.tosker.habit.HabitGridState
+import com.tosker.habit.parseDueDate
 import com.tosker.settings.SettingsStore
 import com.tosker.settings.ShortcutConfig
 import com.tosker.strava.GymGeofence
@@ -130,38 +133,6 @@ sealed class TodayTasksState {
     data class Error(val message: String) : TodayTasksState()
 }
 
-/**
- * 격자 한 칸의 상태.
- * [DONE]  = 한 것 (V)   — 완료 상태로 저장된 기록
- * [SKIPPED] = 안 한 것 (X) — 완료되지 않은 날짜 기록
- * 기록이 아예 없으면 빈 칸([])이라 이 값으로 표현하지 않는다.
- */
-enum class HabitMarkState { DONE, SKIPPED }
-
-/** 격자 한 칸에 저장된 기록 (어떤 할일이고 어떤 상태인지) */
-data class HabitMark(val taskId: String, val state: HabitMarkState)
-
-/** 그날의 한 줄 일기 (일기 목록의 할일 하나) */
-data class JournalEntry(val taskId: String, val date: LocalDate, val text: String)
-
-/** 습관 격자의 세로축 한 줄 (일기 목록을 뺀 습관 목록의 미완료 할일) */
-data class HabitDef(val taskId: String, val title: String)
-
-/** 습관 격자 화면 상태 */
-sealed class HabitGridState {
-    object Hidden : HabitGridState()
-    object Loading : HabitGridState()
-    data class Loaded(
-        val month: YearMonth,
-        val habits: List<HabitDef>,
-        /** (습관 제목, 날짜) -> 그 기록 할일의 id */
-        val marks: Map<Pair<String, LocalDate>, HabitMark>,
-        /** 날짜 -> 그날의 한 줄 일기 */
-        val journal: Map<LocalDate, JournalEntry> = emptyMap()
-    ) : HabitGridState()
-    data class Error(val message: String) : HabitGridState()
-}
-
 /** Strava 활동 하나를 화면에 보여줄 때 쓰는 요약 */
 data class StravaActivityRow(
     val id: Long,
@@ -215,11 +186,6 @@ sealed class SyncState {
     data class Error(val message: String) : SyncState()
 }
 
-private const val PENDING_MARK = "__pending__"
-
-/** "안 한 것(X)"으로 직접 찍은 기록임을 나타내는 표시. 평범한 할일과 구분한다. */
-const val SKIP_MARKER = "[tosker:skip]"
-
 class ToskerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val settingsStore = SettingsStore(application)
@@ -237,6 +203,28 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
     private var tasksService: Tasks? = null
     private var calendarService: Calendar? = null
     private var settingsSync: DriveSettingsSync? = null
+
+    /**
+     * 습관 기록. 동작은 전부 공용 코드(shared/)에 있고 여기서는 화면에 이어 붙이기만 한다.
+     * 오류 문구는 Tosker의 기존 방식대로 Upload 영역에 보여준다.
+     */
+    private val habits = HabitController(
+        context = application,
+        scope = viewModelScope,
+        service = { tasksService },
+        onError = { message ->
+            _uiState.update { it.copy(uploadState = UploadState.Error(message)) }
+        }
+    )
+
+    init {
+        // 공용 컨트롤러의 상태를 화면 상태에 그대로 옮긴다.
+        viewModelScope.launch {
+            habits.state.collect { grid ->
+                _uiState.update { it.copy(habitGridState = grid) }
+            }
+        }
+    }
 
     // ── 설정 기기 간 동기화 (Google Drive 앱 전용 폴더) ──────────────
 
@@ -703,550 +691,20 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // ── 습관 격자 캐시 (기기 저장) ──────────────────────────────────
+    // ── 습관 기록 ────────────────────────────────────────────────
+    // 실제 동작은 shared/ 의 HabitController 안에 있다.
+    // Nautilus 앱이 그 파일을 그대로 같이 쓴다.
 
-    /** 지금 화면에 있는 격자를 기기에 저장해 둔다. */
-    private fun cacheCurrentGrid() {
-        val state = _uiState.value
-        val loaded = state.habitGridState as? HabitGridState.Loaded ?: return
-        val listId = state.habitListId ?: return
-        runCatching {
-            val obj = JSONObject()
-            obj.put("habits", JSONArray().apply {
-                loaded.habits.forEach { put(JSONObject().put("id", it.taskId).put("t", it.title)) }
-            })
-            obj.put("marks", JSONArray().apply {
-                loaded.marks.forEach { (key, mark) ->
-                    put(
-                        JSONObject()
-                            .put("t", key.first)
-                            .put("d", key.second.toString())
-                            .put("id", mark.taskId)
-                            .put("s", mark.state.name)
-                    )
-                }
-            })
-            obj.put("journal", JSONArray().apply {
-                loaded.journal.values.forEach {
-                    put(JSONObject().put("id", it.taskId).put("d", it.date.toString()).put("x", it.text))
-                }
-            })
-            settingsStore.saveHabitCache(listId, loaded.month.toString(), obj.toString())
-        }
-    }
-
-    /** 기기에 저장해 둔 격자를 읽어온다. 없거나 깨졌으면 null. */
-    private fun readCachedGrid(listId: String, month: YearMonth): HabitGridState.Loaded? =
-        runCatching {
-            val raw = settingsStore.loadHabitCache(listId, month.toString()) ?: return null
-            val obj = JSONObject(raw)
-
-            val habitsArr = obj.getJSONArray("habits")
-            val habits = (0 until habitsArr.length()).map { i ->
-                val o = habitsArr.getJSONObject(i)
-                HabitDef(o.getString("id"), o.getString("t"))
-            }
-
-            val marksArr = obj.getJSONArray("marks")
-            val marks = buildMap {
-                for (i in 0 until marksArr.length()) {
-                    val o = marksArr.getJSONObject(i)
-                    put(
-                        o.getString("t") to LocalDate.parse(o.getString("d")),
-                        HabitMark(o.getString("id"), HabitMarkState.valueOf(o.getString("s")))
-                    )
-                }
-            }
-
-            val journalArr = obj.optJSONArray("journal") ?: JSONArray()
-            val journal = buildMap {
-                for (i in 0 until journalArr.length()) {
-                    val o = journalArr.getJSONObject(i)
-                    val date = LocalDate.parse(o.getString("d"))
-                    put(date, JournalEntry(o.getString("id"), date, o.getString("x")))
-                }
-            }
-
-            HabitGridState.Loaded(month, habits, marks, journal)
-        }.getOrNull()
-
-    // ── 월간 습관 격자 ────────────────────────────────────────────────
-
-    /**
-     * 습관 목록(Tasks 목록 하나)에서 습관 정의와 그달의 기록을 읽어 격자를 만든다.
-     * - 정의: 마감일 없는 미완료 할일
-     * - 기록: 완료 상태이고 마감일이 그달인 할일 (제목이 정의와 같음)
-     */
-    fun openHabitGrid(month: YearMonth = YearMonth.now()) {
-        val listId = _uiState.value.habitListId
-        val service = tasksService
-        if (listId.isNullOrBlank()) {
-            _uiState.update {
-                it.copy(
-                    habitGridState = HabitGridState.Error(
-                        "설정에서 습관 목록을 먼저 지정하세요."
-                    )
-                )
-            }
-            return
-        }
-        if (service == null) {
-            _uiState.update {
-                it.copy(habitGridState = HabitGridState.Error("로그인이 필요합니다."))
-            }
-            return
-        }
-
-        viewModelScope.launch {
-            // 기기에 저장해 둔 게 있으면 먼저 보여주고, 뒤에서 조용히 새로 읽어 맞춘다.
-            val cached = readCachedGrid(listId, month)
-            _uiState.update {
-                it.copy(habitGridState = cached ?: HabitGridState.Loading)
-            }
-
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val all = mutableListOf<Task>()
-                    var pageToken: String? = null
-                    do {
-                        val response = service.tasks().list(listId)
-                            .setShowCompleted(true)
-                            .setShowHidden(true)
-                            .setPageToken(pageToken)
-                            .execute()
-                        all += response.items.orEmpty()
-                        pageToken = response.nextPageToken
-                    } while (!pageToken.isNullOrBlank() && all.size < 1000)
-
-                    // 습관 = 이 목록에 있는 모든 할일의 제목(중복 제거).
-                    // 완료/미완료, 날짜 유무를 가리지 않는다. 단축버튼으로 기록한
-                    // 완료 항목도 그 제목이 곧 습관이 된다.
-                    val habits = all
-                        .mapNotNull { task ->
-                            val title = task.title?.trim().orEmpty()
-                            if (title.isBlank()) null else title to task
-                        }
-                        .groupBy({ it.first }, { it.second })
-                        .map { (title, tasks) ->
-                            // 지울 때 쓸 "정의" 할일(날짜 없는 미완료)이 있으면 그 id를 든다.
-                            val definition = tasks.firstOrNull {
-                                it.status != "completed" && it.due.isNullOrBlank()
-                            }
-                            definition to HabitDef(
-                                definition?.id ?: tasks.first().id.orEmpty(),
-                                title
-                            )
-                        }
-                        // 줄 순서가 열 때마다 바뀌지 않도록 못박는다.
-                        // Google Tasks 목록에 보이는 순서(position)를 그대로 따르고,
-                        // 정의 할일이 없는 것은 뒤에 이름순으로 둔다.
-                        .sortedWith(
-                            compareBy(
-                                { if (it.first?.position.isNullOrBlank()) 1 else 0 },
-                                { it.first?.position.orEmpty() },
-                                { it.second.title }
-                            )
-                        )
-                        .map { it.second }
-
-                    // 날짜가 붙은 할일만 그달의 기록으로 본다.
-                    //  - 완료            → 한 것(V)
-                    //  - 미완료 + 건너뜀 표시 → 안 한 것(X)
-                    //  - 미완료 + 표시 없음  → 그냥 아직 안 끝낸 할일이므로 기록이 아님
-                    // 같은 이름·같은 날짜가 여러 개면 완료(V)를 우선한다.
-                    val marks = mutableMapOf<Pair<String, LocalDate>, HabitMark>()
-                    all.forEach { task ->
-                        val id = task.id ?: return@forEach
-                        val title = task.title?.trim().orEmpty()
-                        if (title.isBlank()) return@forEach
-                        val date = parseDueDate(task.due) ?: return@forEach
-                        if (YearMonth.from(date) != month) return@forEach
-
-                        val state = when {
-                            task.status == "completed" -> HabitMarkState.DONE
-                            task.notes?.contains(SKIP_MARKER) == true -> HabitMarkState.SKIPPED
-                            else -> return@forEach
-                        }
-
-                        val key = title to date
-                        val existing = marks[key]
-                        // 이미 "한 것"으로 잡혔으면 덮어쓰지 않는다.
-                        if (existing?.state == HabitMarkState.DONE) return@forEach
-                        marks[key] = HabitMark(id, state)
-                    }
-
-                    // 일기 목록이 지정돼 있으면 그달 한 줄 일기도 함께 읽는다.
-                    val journalListId = _uiState.value.journalListId
-                    val journal = if (journalListId.isNullOrBlank()) {
-                        emptyMap()
-                    } else {
-                        val entries = mutableListOf<Task>()
-                        var jToken: String? = null
-                        do {
-                            val response = service.tasks().list(journalListId)
-                                .setShowCompleted(true)
-                                .setShowHidden(true)
-                                .setPageToken(jToken)
-                                .execute()
-                            entries += response.items.orEmpty()
-                            jToken = response.nextPageToken
-                        } while (!jToken.isNullOrBlank() && entries.size < 500)
-
-                        buildMap {
-                            entries.forEach { task ->
-                                val id = task.id ?: return@forEach
-                                val text = task.title?.trim().orEmpty()
-                                if (text.isBlank()) return@forEach
-                                val date = parseDueDate(task.due) ?: return@forEach
-                                if (YearMonth.from(date) != month) return@forEach
-                                put(date, JournalEntry(id, date, text))
-                            }
-                        }
-                    }
-
-                    HabitGridState.Loaded(month, habits, marks, journal)
-                }
-            }
-
-            _uiState.update {
-                when {
-                    result.isSuccess -> it.copy(habitGridState = result.getOrThrow())
-                    // 새로 읽기에 실패해도 저장해 둔 게 있으면 그걸 계속 보여준다.
-                    cached != null -> it.copy(
-                        uploadState = UploadState.Error("최신 기록을 불러오지 못해 저장된 내용을 보여줍니다.")
-                    )
-                    else -> {
-                        val msg = result.exceptionOrNull()?.message ?: "습관 기록을 불러오지 못했습니다."
-                        it.copy(habitGridState = HabitGridState.Error(msg))
-                    }
-                }
-            }
-            if (result.isSuccess) cacheCurrentGrid()
-        }
-    }
-
-    fun closeHabitGrid() {
-        _uiState.update { it.copy(habitGridState = HabitGridState.Hidden) }
-    }
-
-    /** 격자에서 월을 앞뒤로 이동 */
-    fun changeHabitMonth(deltaMonths: Long) {
-        val current = _uiState.value.habitGridState as? HabitGridState.Loaded ?: return
-        openHabitGrid(current.month.plusMonths(deltaMonths))
-    }
-
-    /** 격자 칸을 눌렀을 때: 기록이 있으면 지우고, 없으면 그 날짜로 추가한다. */
-    /**
-     * 격자 칸을 누르면 빈칸 → 한 것(V) → 안 한 것(X) → 빈칸 순으로 돈다.
-     * 화면을 먼저 바꿔 바로 반응하게 하고, 통신이 실패하면 원래대로 되돌린다.
-     */
-    fun toggleHabitMark(habitTitle: String, date: LocalDate) {
-        // 아직 오지 않은 날은 기록할 수 없다.
-        if (date.isAfter(LocalDate.now())) return
-        val state = _uiState.value
-        val loaded = state.habitGridState as? HabitGridState.Loaded ?: return
-        val listId = state.habitListId ?: return
-        val service = tasksService ?: return
-
-        val key = habitTitle to date
-        val before = loaded.marks[key]
-        val next = when (before?.state) {
-            null -> HabitMarkState.DONE
-            HabitMarkState.DONE -> HabitMarkState.SKIPPED
-            HabitMarkState.SKIPPED -> null // 다시 빈칸으로
-        }
-
-        val optimistic = loaded.marks.toMutableMap().apply {
-            if (next == null) remove(key) else put(key, HabitMark(before?.taskId ?: PENDING_MARK, next))
-        }
-        _uiState.update { it.copy(habitGridState = loaded.copy(marks = optimistic)) }
-        cacheCurrentGrid()
-
-        viewModelScope.launch {
-            val stamp = date
-                .atStartOfDay(ZoneId.of("UTC"))
-                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"))
-
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    when {
-                        // 기록 지우기
-                        next == null -> {
-                            before?.taskId?.let { service.tasks().delete(listId, it).execute() }
-                            null
-                        }
-                        // 기록 없음 → 새로 만들기
-                        before == null -> {
-                            service.tasks().insert(
-                                listId,
-                                Task().apply {
-                                    title = habitTitle
-                                    due = stamp
-                                    if (next == HabitMarkState.DONE) {
-                                        status = "completed"
-                                        completed = stamp
-                                    } else {
-                                        // 평범한 할일과 구분되게 표시를 남긴다.
-                                        status = "needsAction"
-                                        notes = SKIP_MARKER
-                                    }
-                                }
-                            ).execute().id
-                        }
-                        // 있던 기록의 상태만 바꾸기
-                        else -> {
-                            val patch = Task().apply {
-                                if (next == HabitMarkState.DONE) {
-                                    status = "completed"
-                                    completed = stamp
-                                    notes = ""
-                                } else {
-                                    status = "needsAction"
-                                    completed = null
-                                    notes = SKIP_MARKER
-                                }
-                            }
-                            service.tasks().patch(listId, before.taskId, patch).execute()
-                            before.taskId
-                        }
-                    }
-                }
-            }
-
-            _uiState.update { ui ->
-                val current = ui.habitGridState as? HabitGridState.Loaded ?: return@update ui
-                val fixed = current.marks.toMutableMap()
-                if (result.isSuccess) {
-                    val id = result.getOrNull()
-                    if (next != null && id != null) fixed[key] = HabitMark(id, next)
-                } else {
-                    // 실패하면 원래 상태로 되돌린다.
-                    if (before != null) fixed[key] = before else fixed.remove(key)
-                }
-                ui.copy(
-                    habitGridState = current.copy(marks = fixed),
-                    uploadState = if (result.isFailure) {
-                        UploadState.Error(result.exceptionOrNull()?.message ?: "기록 변경 실패")
-                    } else {
-                        ui.uploadState
-                    }
-                )
-            }
-            cacheCurrentGrid()
-        }
-    }
-
-    /** Tosker에서 습관을 새로 추가한다(마감일 없는 미완료 할일로 생성). */
-    fun addHabit(title: String) {
-        val clean = title.trim()
-        if (clean.isBlank()) return
-        val state = _uiState.value
-        val listId = state.habitListId ?: return
-        val service = tasksService ?: return
-        val month = (state.habitGridState as? HabitGridState.Loaded)?.month ?: YearMonth.now()
-
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    service.tasks().insert(listId, Task().apply { this.title = clean }).execute()
-                }
-            }
-            if (result.isSuccess) {
-                openHabitGrid(month)
-            } else {
-                _uiState.update {
-                    it.copy(
-                        uploadState = UploadState.Error(
-                            result.exceptionOrNull()?.message ?: "습관 추가 실패"
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * 그날의 한 줄 일기를 저장한다.
-     * 이미 그 날짜 글이 있으면 내용을 바꾸고, 없으면 새로 만든다.
-     * 빈 글로 저장하면 그날 기록을 지운다.
-     */
-    /** 저장을 누르지 않고 닫아도 글이 사라지지 않도록 임시로 적어 둔다. */
-    fun saveJournalDraft(date: LocalDate, text: String) {
-        settingsStore.saveJournalDraft(date.toString(), text)
-    }
-
-    fun loadJournalDraft(date: LocalDate): String? =
-        settingsStore.loadJournalDraft(date.toString())
-
-    fun saveJournal(date: LocalDate, text: String) {
-        val state = _uiState.value
-        val listId = state.journalListId ?: return
-        val service = tasksService ?: return
-        val loaded = state.habitGridState as? HabitGridState.Loaded ?: return
-        val existing = loaded.journal[date]
-        val clean = text.trim()
-
-        viewModelScope.launch {
-            val stamp = date
-                .atStartOfDay(ZoneId.of("UTC"))
-                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"))
-
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    when {
-                        clean.isBlank() && existing != null -> {
-                            service.tasks().delete(listId, existing.taskId).execute()
-                            null
-                        }
-                        clean.isBlank() -> null
-                        existing != null -> {
-                            service.tasks()
-                                .patch(listId, existing.taskId, Task().apply { title = clean })
-                                .execute()
-                            existing.taskId
-                        }
-                        else -> {
-                            service.tasks().insert(
-                                listId,
-                                Task().apply {
-                                    title = clean
-                                    due = stamp
-                                }
-                            ).execute().id
-                        }
-                    }
-                }
-            }
-
-            if (result.isSuccess) {
-                // 올라갔으니 임시 보관본은 지운다.
-                settingsStore.saveJournalDraft(date.toString(), "")
-                _uiState.update { ui ->
-                    val current = ui.habitGridState as? HabitGridState.Loaded ?: return@update ui
-                    val next = current.journal.toMutableMap()
-                    val newId = result.getOrNull()
-                    if (clean.isBlank() || newId == null) {
-                        next.remove(date)
-                    } else {
-                        next[date] = JournalEntry(newId, date, clean)
-                    }
-                    ui.copy(habitGridState = current.copy(journal = next))
-                }
-            } else {
-                _uiState.update {
-                    it.copy(
-                        uploadState = UploadState.Error(
-                            result.exceptionOrNull()?.message ?: "일기 저장 실패"
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * 습관 한 줄을 지운다.
-     * 습관 목록에서 그 제목의 미완료 할일(정의)을 지우고, 지난 기록은 남긴다.
-     * [alsoRecords]가 true면 그 제목의 완료 기록까지 전부 지운다.
-     */
-    /**
-     * 습관 이름을 바꾼다.
-     * 습관은 "제목"으로 기록과 이어져 있어서, 정의뿐 아니라
-     * 그 제목으로 남은 지난 기록까지 전부 같이 바꿔야 매칭이 유지된다.
-     *
-     * 이미 [newTitle] 줄이 따로 있으면 두 줄이 하나로 합쳐진다.
-     */
-    fun renameHabit(oldTitle: String, newTitle: String) {
-        val clean = newTitle.trim()
-        if (clean.isBlank() || clean == oldTitle) return
-        val state = _uiState.value
-        val listId = state.habitListId ?: return
-        val service = tasksService ?: return
-        val month = (state.habitGridState as? HabitGridState.Loaded)?.month ?: YearMonth.now()
-
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val all = mutableListOf<Task>()
-                    var pageToken: String? = null
-                    do {
-                        val response = service.tasks().list(listId)
-                            .setShowCompleted(true)
-                            .setShowHidden(true)
-                            .setPageToken(pageToken)
-                            .execute()
-                        all += response.items.orEmpty()
-                        pageToken = response.nextPageToken
-                    } while (!pageToken.isNullOrBlank() && all.size < 1000)
-
-                    all.filter { it.title?.trim() == oldTitle }
-                        .forEach { task ->
-                            task.id?.let { id ->
-                                service.tasks()
-                                    .patch(listId, id, Task().apply { title = clean })
-                                    .execute()
-                            }
-                        }
-                }
-            }
-
-            if (result.isSuccess) {
-                openHabitGrid(month)
-            } else {
-                _uiState.update {
-                    it.copy(
-                        uploadState = UploadState.Error(
-                            result.exceptionOrNull()?.message ?: "이름 변경 실패"
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    fun deleteHabit(title: String, alsoRecords: Boolean = false) {
-        val state = _uiState.value
-        val listId = state.habitListId ?: return
-        val service = tasksService ?: return
-        val month = (state.habitGridState as? HabitGridState.Loaded)?.month ?: YearMonth.now()
-
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val all = mutableListOf<Task>()
-                    var pageToken: String? = null
-                    do {
-                        val response = service.tasks().list(listId)
-                            .setShowCompleted(true)
-                            .setShowHidden(true)
-                            .setPageToken(pageToken)
-                            .execute()
-                        all += response.items.orEmpty()
-                        pageToken = response.nextPageToken
-                    } while (!pageToken.isNullOrBlank() && all.size < 1000)
-
-                    all.filter { task ->
-                        task.title?.trim() == title &&
-                                (alsoRecords || task.status != "completed")
-                    }.forEach { task ->
-                        task.id?.let { service.tasks().delete(listId, it).execute() }
-                    }
-                }
-            }
-
-            if (result.isSuccess) {
-                openHabitGrid(month)
-            } else {
-                _uiState.update {
-                    it.copy(
-                        uploadState = UploadState.Error(
-                            result.exceptionOrNull()?.message ?: "습관 삭제 실패"
-                        )
-                    )
-                }
-            }
-        }
-    }
+    fun openHabitGrid(month: YearMonth = YearMonth.now()) = habits.open(month)
+    fun closeHabitGrid() = habits.close()
+    fun changeHabitMonth(deltaMonths: Long) = habits.changeMonth(deltaMonths)
+    fun toggleHabitMark(habitTitle: String, date: LocalDate) = habits.toggle(habitTitle, date)
+    fun addHabit(title: String) = habits.add(title)
+    fun renameHabit(oldTitle: String, newTitle: String) = habits.rename(oldTitle, newTitle)
+    fun deleteHabit(title: String, alsoRecords: Boolean = false) = habits.delete(title, alsoRecords)
+    fun saveJournal(date: LocalDate, text: String) = habits.saveJournal(date, text)
+    fun saveJournalDraft(date: LocalDate, text: String) = habits.saveDraft(date, text)
+    fun loadJournalDraft(date: LocalDate): String? = habits.loadDraft(date)
 
     /** 설정에서 한 줄 일기 목록을 지정한다. */
     fun setJournalList(listId: String?) {
@@ -1523,14 +981,6 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Google Tasks의 due(RFC3339 UTC 자정)를 날짜로 변환 */
-    private fun parseDueDate(due: String?): LocalDate? {
-        if (due.isNullOrBlank()) return null
-        return runCatching {
-            // "2026-09-26T00:00:00.000Z" 형태 — 앞 10자리가 날짜
-            LocalDate.parse(due.take(10))
-        }.getOrNull()
-    }
-
     /** GitHub 최신 릴리즈를 확인하여 더 높은 버전이 있으면 updateInfo 설정 */
     fun checkForUpdate(currentVersionName: String) {
         viewModelScope.launch {

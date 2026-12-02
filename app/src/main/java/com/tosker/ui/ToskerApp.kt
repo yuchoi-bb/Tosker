@@ -11,6 +11,7 @@ import com.tosker.viewmodel.ToskerViewModel
 fun ToskerApp(
     viewModel: ToskerViewModel,
     onStravaLogin: () -> Unit,
+    onSaveGymPlace: () -> Unit,
     onSignInClick: () -> Unit,
     onSignOutClick: () -> Unit,
     onStartVoice: () -> Unit,
@@ -71,6 +72,9 @@ fun ToskerApp(
                 onLogin = onStravaLogin,
                 onDisconnect = viewModel::disconnectStrava,
                 onPickPlace = viewModel::loadStravaActivitiesForPlace,
+                onSaveGymPlace = onSaveGymPlace,
+                geofenceWarning = viewModel.geofenceWarning(),
+                visitedToday = viewModel.stravaVisitedToday(),
                 onSaveRule = viewModel::saveStravaRule,
                 onCheckNow = { viewModel.checkStravaAndAddTask() }
             ),

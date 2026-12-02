@@ -24,8 +24,10 @@ import com.tosker.settings.CategoryDefaults
 import com.tosker.settings.ListConfig
 import com.tosker.settings.SettingsStore
 import com.tosker.settings.ShortcutConfig
+import com.tosker.strava.GymGeofence
+import com.tosker.strava.StravaAutoCheck
 import com.tosker.strava.StravaClient
-import com.tosker.strava.distanceMeters
+import com.tosker.strava.geofenceBlockReason
 import com.tosker.sync.DriveSettingsSync
 import com.tosker.update.UpdateChecker
 import com.tosker.update.UpdateInfo
@@ -400,6 +402,8 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
             }
             loadTaskLists()
             syncSettings()
+            // 앱을 열 때도 조용히 한 번 확인한다. (하루에 한 번만 등록된다)
+            checkStravaAndAddTask(silent = true)
         }
     }
 
@@ -518,6 +522,8 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
         settingsStore.saveStravaHours(fromHour, toHour)
         settingsStore.saveStravaTaskTitle(title)
         settingsStore.saveStravaTargetList(targetList)
+        // 반경·시간대가 바뀌었을 수 있으니 지오펜스를 다시 건다.
+        GymGeofence.register(getApplication())
     }
 
     fun clearStravaMessage() {
@@ -627,11 +633,23 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
     fun setStravaPlaceFromActivity(row: StravaActivityRow) {
         val lat = row.latitude ?: return
         val lng = row.longitude ?: return
-        settingsStore.saveStravaPlace(lat, lng)
-        _uiState.update {
-            it.copy(stravaState = StravaState.Message("「${row.name}」 위치를 기준점으로 저장했습니다."))
-        }
+        saveStravaPlace(lat, lng, "「${row.name}」 위치를 기준점으로 저장했습니다.")
     }
+
+    /** 지금 있는 자리를 헬스장 기준점으로 저장한다(실내 운동용). */
+    fun saveStravaPlace(lat: Double, lng: Double, message: String = "현재 위치를 기준점으로 저장했습니다.") {
+        settingsStore.saveStravaPlace(lat, lng)
+        // 위치가 바뀌었으니 지오펜스를 다시 건다.
+        GymGeofence.register(getApplication())
+        _uiState.update { it.copy(stravaState = StravaState.Message(message)) }
+    }
+
+    fun stravaVisitedToday(): Boolean =
+        settingsStore.loadStravaVisitDate() == LocalDate.now().toString()
+
+    /** 설정 화면에 보여줄 지오펜스 안내 문구 (문제 없으면 null) */
+    fun geofenceWarning(): String? =
+        geofenceBlockReason(getApplication(), settingsStore.loadStravaPlace() != null)
 
     /**
      * 오늘 Strava 활동 중 조건(시간대 + 기준 위치 근처)에 맞는 게 있으면
@@ -640,102 +658,28 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
      * [silent]가 true면 결과 메시지를 띄우지 않는다(앱 켤 때 자동 확인용).
      */
     fun checkStravaAndAddTask(silent: Boolean = false) {
-        val service = tasksService ?: return
-        val place = settingsStore.loadStravaPlace()
-        val targetList = settingsStore.loadStravaTargetList() ?: _uiState.value.selectedTaskList?.id
-        if (settingsStore.loadStravaRefreshToken() == null) {
-            if (!silent) {
-                _uiState.update {
-                    it.copy(stravaState = StravaState.Message("먼저 Strava에 연결하세요.", true))
-                }
-            }
-            return
-        }
-        if (place == null) {
-            if (!silent) {
-                _uiState.update {
-                    it.copy(stravaState = StravaState.Message("먼저 기준 위치를 지정하세요.", true))
-                }
-            }
-            return
-        }
-        if (targetList == null) return
-
-        val today = LocalDate.now()
-        if (settingsStore.loadStravaLastDate() == today.toString()) {
-            if (!silent) {
-                _uiState.update {
-                    it.copy(stravaState = StravaState.Message("오늘은 이미 등록했습니다."))
-                }
-            }
-            return
-        }
-
+        val fallback = _uiState.value.selectedTaskList?.id
         viewModelScope.launch {
             if (!silent) _uiState.update { it.copy(stravaState = StravaState.Working) }
 
-            val radius = settingsStore.loadStravaRadiusM()
-            val fromHour = settingsStore.loadStravaFromHour()
-            val toHour = settingsStore.loadStravaToHour()
-            val titleTemplate = settingsStore.loadStravaTaskTitle()
-
             val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val token = freshAccessToken()
-                    val matched = StravaClient.listActivities(token, today).firstOrNull { act ->
-                        val lat = act.latitude ?: return@firstOrNull false
-                        val lng = act.longitude ?: return@firstOrNull false
-                        act.startLocal.toLocalDate() == today &&
-                                act.startLocal.hour in fromHour until toHour &&
-                                distanceMeters(place.first, place.second, lat, lng) <= radius
-                    } ?: return@runCatching null
-
-                    val title = titleTemplate.replace(
-                        "{날짜}",
-                        today.format(DateTimeFormatter.ofPattern("MM.dd"))
-                    )
-                    val stamp = today
-                        .atStartOfDay(ZoneId.of("UTC"))
-                        .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"))
-
-                    service.tasks().insert(
-                        targetList,
-                        Task().apply {
-                            this.title = title
-                            due = stamp
-                        }
-                    ).execute()
-                    title to matched.name
-                }
+                StravaAutoCheck.run(getApplication(), tasksService, fallback)
             }
+            if (silent) return@launch
 
-            when {
-                result.isFailure -> if (!silent) {
-                    _uiState.update {
-                        it.copy(
-                            stravaState = StravaState.Message(
-                                result.exceptionOrNull()?.message ?: "확인 실패", true
-                            )
-                        )
-                    }
-                }
-                result.getOrNull() == null -> if (!silent) {
-                    _uiState.update {
-                        it.copy(
-                            stravaState = StravaState.Message("조건에 맞는 오늘 활동이 없습니다.")
-                        )
-                    }
-                }
-                else -> {
-                    settingsStore.saveStravaLastDate(today.toString())
-                    val (title, actName) = result.getOrThrow()!!
-                    _uiState.update {
-                        it.copy(
-                            stravaState = StravaState.Message("「$actName」 확인 → '$title' 등록됨")
-                        )
-                    }
-                }
+            val message = when (result) {
+                is StravaAutoCheck.Result.NotConfigured ->
+                    StravaState.Message(result.message, true)
+                is StravaAutoCheck.Result.Failed ->
+                    StravaState.Message(result.message, true)
+                StravaAutoCheck.Result.AlreadyDone ->
+                    StravaState.Message("오늘은 이미 등록했습니다.")
+                StravaAutoCheck.Result.NoMatch ->
+                    StravaState.Message("조건에 맞는 오늘 활동이 없습니다.")
+                is StravaAutoCheck.Result.Added ->
+                    StravaState.Message("「${result.activityName}」 확인 → '${result.title}' 등록됨")
             }
+            _uiState.update { it.copy(stravaState = message) }
         }
     }
 

@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 헬스장 방문을 감지하는 지오펜스 -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
     <application
         android:allowBackup="true"
@@ -77,6 +81,10 @@
         <!-- 저녁 알림 -->
         <receiver
             android:name=".reminder.HabitReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".strava.GymGeofenceReceiver"
             android:exported="false" />
 
         <receiver

@@ -315,6 +315,13 @@ class SettingsStore(context: Context) {
         }.apply()
     }
 
+    /** 지오펜스가 "오늘 그 장소에 들렀다"고 적어 두는 날짜 (yyyy-MM-dd) */
+    fun loadStravaVisitDate(): String? = prefs.getString(KEY_STRAVA_VISIT, null)
+
+    fun saveStravaVisitDate(date: String) {
+        prefs.edit().putString(KEY_STRAVA_VISIT, date).apply()
+    }
+
     /** 같은 날 두 번 넣지 않도록 마지막으로 등록한 날짜를 남겨둔다. */
     fun loadStravaLastDate(): String? = prefs.getString(KEY_STRAVA_LAST_DATE, null)
 
@@ -416,6 +423,7 @@ class SettingsStore(context: Context) {
         const val KEY_STRAVA_TITLE = "strava_task_title"
         const val KEY_STRAVA_TARGET = "strava_target_list"
         const val KEY_STRAVA_LAST_DATE = "strava_last_date"
+        const val KEY_STRAVA_VISIT = "strava_visit_date"
         const val KEY_REMINDER = "reminder_enabled"
     }
 }

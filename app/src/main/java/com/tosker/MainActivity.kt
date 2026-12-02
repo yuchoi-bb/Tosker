@@ -11,7 +11,9 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.view.WindowManager
 import android.widget.Toast
@@ -32,6 +34,9 @@ import com.google.api.services.calendar.CalendarScopes
 import com.google.api.services.drive.DriveScopes
 import com.google.api.services.tasks.TasksScopes
 import com.tosker.reminder.HabitReminder
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.tosker.strava.GymGeofence
 import com.tosker.strava.StravaClient
 import com.tosker.ui.ToskerApp
 import com.tosker.update.UpdateInfo
@@ -251,6 +256,66 @@ class MainActivity : ComponentActivity() {
         if (!code.isNullOrBlank()) viewModel.completeStravaAuth(code)
     }
 
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+            captureCurrentPlace()
+        } else {
+            Toast.makeText(this, "위치 권한이 필요합니다.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** 지금 있는 자리를 헬스장 기준점으로 저장한다. */
+    private fun saveCurrentPlaceAsGym() {
+        if (!GymGeofence.hasLocationPermission(this)) {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+            return
+        }
+        captureCurrentPlace()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun captureCurrentPlace() {
+        Toast.makeText(this, "위치를 확인하는 중...", Toast.LENGTH_SHORT).show()
+        val client = LocationServices.getFusedLocationProviderClient(this)
+        client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+            .addOnSuccessListener { loc ->
+                if (loc == null) {
+                    Toast.makeText(this, "위치를 가져오지 못했습니다. 밖에서 다시 시도하세요.", Toast.LENGTH_LONG).show()
+                } else {
+                    viewModel.saveStravaPlace(loc.latitude, loc.longitude)
+                    askBackgroundLocationIfNeeded()
+                }
+            }
+            .addOnFailureListener {
+                Toast.makeText(this, "위치 확인 실패: ${it.message}", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    /** 앱을 닫아도 감지하려면 "항상 허용"이 필요하다. 설정 화면으로 안내한다. */
+    private fun askBackgroundLocationIfNeeded() {
+        if (GymGeofence.hasBackgroundPermission(this)) return
+        Toast.makeText(
+            this,
+            "앱을 닫아도 감지하려면 위치 권한을 \"항상 허용\"으로 바꿔주세요.",
+            Toast.LENGTH_LONG
+        ).show()
+        runCatching {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null)
+                )
+            )
+        }
+    }
+
     /** Strava 로그인 페이지를 브라우저로 연다. */
     private fun openStravaLogin() {
         val clientId = viewModel.stravaClientId()
@@ -312,6 +377,7 @@ class MainActivity : ComponentActivity() {
         }
 
         viewModel.refreshStravaConnected()
+        GymGeofence.register(this)
         handleStravaRedirect(intent)
 
         setContent {
@@ -327,6 +393,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onStartVoice = ::startVoiceInput,
                 onStravaLogin = ::openStravaLogin,
+                onSaveGymPlace = ::saveCurrentPlaceAsGym,
                 onScanDocument = ::launchDocumentPicker,
                 onUpdateClick = { info -> downloadAndInstall(info) },
                 onDismiss = { finish() }

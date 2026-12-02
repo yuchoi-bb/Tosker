@@ -129,6 +129,20 @@ class HabitReminderReceiver : BroadcastReceiver() {
         }
         // 하루 뒤로 다시 예약 (setExact는 1회성이라 매번 다시 걸어야 한다)
         HabitReminder.apply(context)
+
+        // 같은 시각에 Strava도 확인해서, 조건에 맞으면 할 일을 넣는다.
+        // 네트워크를 쓰므로 별도 스레드에서 돌리고, 끝날 때까지 수신을 붙잡아 둔다.
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        Thread {
+            try {
+                com.tosker.strava.StravaAutoCheck.run(appContext)
+            } catch (_: Throwable) {
+                // 자동 실행이므로 실패는 조용히 넘어간다.
+            } finally {
+                pending.finish()
+            }
+        }.start()
     }
 }
 
@@ -137,6 +151,8 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
             HabitReminder.apply(context)
+            // 재부팅하면 지오펜스도 사라지므로 다시 건다.
+            com.tosker.strava.GymGeofence.register(context)
         }
     }
 }

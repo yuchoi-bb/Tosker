@@ -417,6 +417,9 @@ data class StravaSettings(
     val onLogin: () -> Unit,
     val onDisconnect: () -> Unit,
     val onPickPlace: () -> Unit,
+    val onSaveGymPlace: () -> Unit,
+    val geofenceWarning: String?,
+    val visitedToday: Boolean,
     val onSaveRule: (radiusM: Int, fromHour: Int, toHour: Int, title: String, listId: String?) -> Unit,
     val onCheckNow: () -> Unit
 )
@@ -443,8 +446,10 @@ private fun StravaSection(uiState: UiState, s: StravaSettings) {
             color = MaterialTheme.colorScheme.outline
         )
         Text(
-            "오늘 Strava 활동 중 정한 시간대에 기준 위치 근처에서 시작한 게 있으면 " +
-                    "할 일을 자동으로 만듭니다. Strava는 읽기만 하며, 하루에 한 번만 등록합니다.",
+            "오늘 Strava 활동 중 정한 시간대에 기준 위치 근처에서 한 게 있으면 " +
+                    "할 일을 자동으로 만듭니다. 트레드밀처럼 좌표가 없는 실내 활동은 " +
+                    "폰이 그 시간대에 기준 위치에 있었는지로 판단합니다. " +
+                    "Strava는 읽기만 하며, 하루에 한 번만 등록합니다.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.outline
         )
@@ -495,6 +500,33 @@ private fun StravaSection(uiState: UiState, s: StravaSettings) {
             TextButton(onClick = s.onPickPlace, enabled = s.connected) {
                 Text("활동에서 고르기")
             }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "헬스장에 있을 때 눌러서 지금 자리를 기준으로 잡으세요.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = s.onSaveGymPlace) { Text("현재 위치로 저장") }
+        }
+        s.geofenceWarning?.let { warning ->
+            Text(
+                warning,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        if (s.visitedToday) {
+            Text(
+                "오늘 기준 위치 방문이 확인됐습니다.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

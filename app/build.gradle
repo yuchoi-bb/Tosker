@@ -97,6 +97,8 @@ dependencies {
 
     // Google Sign-In
     implementation 'com.google.android.gms:play-services-auth:21.0.0'
+    // 헬스장 지오펜스 / 현재 위치
+    implementation 'com.google.android.gms:play-services-location:21.1.0'
 
     // Google Tasks API client
     implementation('com.google.api-client:google-api-client-android:2.2.0') {

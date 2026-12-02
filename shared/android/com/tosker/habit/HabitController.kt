@@ -200,6 +200,12 @@ class HabitController(
     /**
      * 빈칸 → 한 것(V) → 안 한 것(X) → 빈칸 순으로 돈다.
      * 화면을 먼저 바꿔 바로 반응하게 하고, 통신이 실패하면 원래대로 되돌린다.
+     *
+     * 칸 하나는 (습관 이름, 날짜) 하나를 뜻한다. 그런데 Google Tasks에는
+     * 같은 이름·같은 날짜의 할일이 여럿 있을 수 있다(단축버튼으로 찍은 것 등).
+     * 그래서 기억해 둔 id 하나만 고치지 않고, 그 날짜의 같은 이름을 모두 찾아
+     * 한꺼번에 맞춘다. 서버에 아직 안 올라간 기록(임시 id)도 이렇게 하면
+     * 잘못된 id로 요청하는 일이 없다.
      */
     fun toggle(habitTitle: String, date: LocalDate) {
         // 아직 오지 않은 날은 기록할 수 없다.
@@ -227,43 +233,40 @@ class HabitController(
             val stamp = date.toTaskStamp()
             val result = withContext(Dispatchers.IO) {
                 runCatching {
+                    // 그 칸에 해당하는 할일을 서버에서 다시 찾는다.
+                    val matching = readAll(tasks, listId).filter {
+                        it.title?.trim() == habitTitle && parseDueDate(it.due) == date
+                    }
+
                     when {
-                        // 기록 지우기
+                        // 빈칸으로 — 그 날짜의 같은 이름을 모두 지운다.
                         next == null -> {
-                            before?.taskId?.let { tasks.tasks().delete(listId, it).execute() }
+                            matching.forEach { task ->
+                                task.id?.let { tasks.tasks().delete(listId, it).execute() }
+                            }
                             null
                         }
-                        // 기록 없음 → 새로 만들기
-                        before == null -> tasks.tasks().insert(
+                        // 아무것도 없으면 새로 만든다.
+                        matching.isEmpty() -> tasks.tasks().insert(
                             listId,
                             Task().apply {
                                 title = habitTitle
                                 due = stamp
-                                if (next == HabitMarkState.DONE) {
-                                    status = "completed"
-                                    completed = stamp
-                                } else {
-                                    // 평범한 할일과 구분되게 표시를 남긴다.
-                                    status = "needsAction"
-                                    notes = SKIP_MARKER
-                                }
+                                applyMark(next, stamp)
                             }
                         ).execute().id
-                        // 있던 기록의 상태만 바꾸기
+                        // 있는 것들을 모두 같은 상태로 맞춘다.
+                        // 하나라도 다른 상태로 남아 있으면 다시 읽을 때 되돌아 보인다.
                         else -> {
-                            val patch = Task().apply {
-                                if (next == HabitMarkState.DONE) {
-                                    status = "completed"
-                                    completed = stamp
-                                    notes = ""
-                                } else {
-                                    status = "needsAction"
-                                    completed = null
-                                    notes = SKIP_MARKER
-                                }
+                            matching.forEach { task ->
+                                val id = task.id ?: return@forEach
+                                tasks.tasks().patch(
+                                    listId,
+                                    id,
+                                    Task().apply { applyMark(next, stamp) }
+                                ).execute()
                             }
-                            tasks.tasks().patch(listId, before.taskId, patch).execute()
-                            before.taskId
+                            matching.first().id
                         }
                     }
                 }
@@ -285,6 +288,20 @@ class HabitController(
                 onError(result.exceptionOrNull()?.message ?: "기록 변경 실패")
             }
             writeCache(listId)
+        }
+    }
+
+    /** 할일 하나를 "한 것(V)" 또는 "안 한 것(X)" 모양으로 맞춘다. */
+    private fun Task.applyMark(mark: HabitMarkState, stamp: String) {
+        if (mark == HabitMarkState.DONE) {
+            status = "completed"
+            completed = stamp
+            notes = ""
+        } else {
+            // Google Tasks에는 '건너뜀'이 없으므로 메모의 표시로 구분한다.
+            status = "needsAction"
+            completed = null
+            notes = SKIP_MARKER
         }
     }
 
@@ -427,7 +444,9 @@ class HabitController(
                 loaded.habits.forEach { put(JSONObject().put("id", it.taskId).put("t", it.title)) }
             })
             obj.put("marks", JSONArray().apply {
-                loaded.marks.forEach { (key, mark) ->
+                // 아직 서버에 안 올라간 기록(임시 id)은 저장하지 않는다.
+                // 저장해 두면 다음에 열 때 그 id로 요청해 400이 난다.
+                loaded.marks.filterValues { it.taskId != PENDING_MARK }.forEach { (key, mark) ->
                     put(
                         JSONObject()
                             .put("t", key.first)

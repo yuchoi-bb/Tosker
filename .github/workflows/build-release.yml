@@ -48,7 +48,23 @@ jobs:
           gradle-version: '8.4'
 
       - name: Build Debug APK
-        run: gradle assembleDebug
+        # Maven Central이 간혹 429(Too Many Requests)를 돌려주면 의존성 내려받기가
+        # 실패합니다. 코드 문제가 아니므로 그 경우에만 잠시 쉬고 다시 시도합니다.
+        # 컴파일 오류 등 다른 실패는 바로 멈춥니다.
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if gradle assembleDebug 2>&1 | tee build.log; then
+              exit 0
+            fi
+            if grep -q "Too Many Requests" build.log; then
+              echo "::warning::Maven Central 429 - 60초 후 재시도 (${attempt}/3)"
+              sleep 60
+            else
+              exit 1
+            fi
+          done
+          exit 1
 
       - name: Read version from release.txt
         id: ver

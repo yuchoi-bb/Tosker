@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -82,6 +83,8 @@ fun HabitGridDialog(
     onSaveJournal: (date: LocalDate, text: String) -> Unit,
     loadJournalDraft: (LocalDate) -> String?,
     saveJournalDraft: (LocalDate, String) -> Unit,
+    /** 설정 버튼. 자기 설정 화면이 따로 없는 앱(Nautilus)에서만 넘긴다. */
+    onOpenSettings: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     if (state is HabitGridState.Hidden) return
@@ -138,6 +141,15 @@ fun HabitGridDialog(
                 ) {
                     Text("습관 기록", style = MaterialTheme.typography.titleLarge)
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        onOpenSettings?.let { open ->
+                            IconButton(onClick = open) {
+                                Icon(
+                                    Icons.Default.Settings,
+                                    contentDescription = "설정",
+                                    tint = MaterialTheme.colorScheme.outline
+                                )
+                            }
+                        }
                         // 저장된 내용 말고 지금 바로 다시 읽어오기
                         IconButton(onClick = { onChangeMonth(0) }) {
                             Icon(

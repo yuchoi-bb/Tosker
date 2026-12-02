@@ -6,6 +6,7 @@ on:
       - 'claude/login-process-docs-5ps56o'
     paths:
       - 'web/**'
+      - 'shared/web/**'
       - '.github/workflows/deploy-web.yml'
   workflow_dispatch:
 
@@ -35,6 +36,14 @@ jobs:
         with:
           # 레포에 Pages가 아직 꺼져 있으면 자동으로 켠다.
           enablement: true
+
+      # 공용 코드(shared/web)는 Nautilus 웹과 같은 파일이다.
+      # 배포할 때 사이트 안으로 넣어 준다.
+      - name: Put shared code into the site
+        run: |
+          rm -rf web/shared
+          mkdir -p web/shared
+          cp shared/web/* web/shared/
 
       - name: Upload web/
         uses: actions/upload-pages-artifact@v4

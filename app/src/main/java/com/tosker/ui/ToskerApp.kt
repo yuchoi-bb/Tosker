@@ -69,7 +69,9 @@ fun ToskerApp(
                 taskTitle = viewModel.stravaTaskTitle(),
                 targetListId = viewModel.stravaTargetList(),
                 onSaveKeys = viewModel::saveStravaKeys,
-                onLogin = onStravaLogin,
+                onLogin = { id, secret ->
+                    if (viewModel.saveStravaKeys(id, secret, silent = true)) onStravaLogin()
+                },
                 onDisconnect = viewModel::disconnectStrava,
                 onPickPlace = viewModel::loadStravaActivitiesForPlace,
                 onSaveGymPlace = onSaveGymPlace,

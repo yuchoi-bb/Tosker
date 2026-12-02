@@ -416,7 +416,7 @@ data class StravaSettings(
     val taskTitle: String,
     val targetListId: String?,
     val onSaveKeys: (clientId: String, secret: String) -> Unit,
-    val onLogin: () -> Unit,
+    val onLogin: (clientId: String, secret: String) -> Unit,
     val onDisconnect: () -> Unit,
     val onPickPlace: () -> Unit,
     val onSaveGymPlace: () -> Unit,
@@ -458,9 +458,10 @@ private fun StravaSection(uiState: UiState, s: StravaSettings) {
         )
 
         Text(
-            "strava.com/settings/api 에서 앱을 만들고, 콜백 도메인을 localhost 로 두세요. " +
+            "strava.com/settings/api 에서 '내 API 애플리케이션'을 만들고, " +
+                    "Authorization Callback Domain 을 localhost 로 두세요. " +
                     "거기 나오는 클라이언트 ID(숫자)와 클라이언트 비밀을 아래에 넣습니다. " +
-                    "이메일이나 Strava 비밀번호가 아닙니다.",
+                    "이메일, Strava 비밀번호, 내 프로필 번호(athlete ID)가 아닙니다.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.outline
         )
@@ -490,11 +491,17 @@ private fun StravaSection(uiState: UiState, s: StravaSettings) {
                     Text("연결 끊기", color = MaterialTheme.colorScheme.error)
                 }
             } else {
-                TextButton(onClick = s.onLogin) { Text("Strava 연결") }
+                // 눌렀을 때 지금 입력된 값을 먼저 저장한다.
+                // 타이핑만 하고 "키 저장"을 안 눌러 옛 값으로 요청하는 일을 막는다.
+                TextButton(onClick = { s.onLogin(clientId, secret) }) { Text("Strava 연결") }
             }
         }
         Text(
-            if (s.connected) "연결됨" else "연결 안 됨",
+            when {
+                s.connected -> "연결됨 (ID ${s.clientId})"
+                s.clientId.isBlank() -> "연결 안 됨 - 저장된 Client ID 없음"
+                else -> "연결 안 됨 (저장된 ID ${s.clientId})"
+            },
             style = MaterialTheme.typography.labelSmall,
             color = if (s.connected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.outline

@@ -512,7 +512,8 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
     fun stravaTaskTitle(): String = settingsStore.loadStravaTaskTitle()
     fun stravaTargetList(): String? = settingsStore.loadStravaTargetList()
 
-    fun saveStravaKeys(clientId: String, clientSecret: String) {
+    /** 저장에 성공하면 true. 실패하면 이유를 화면에 띄운다. */
+    fun saveStravaKeys(clientId: String, clientSecret: String, silent: Boolean = false): Boolean {
         val id = clientId.trim()
         // Strava Client ID는 숫자다. 이메일이나 사용자명을 넣으면
         // Strava가 client_id invalid를 돌려주므로 미리 막는다.
@@ -526,11 +527,14 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 )
             }
-            return
+            return false
         }
         settingsStore.saveStravaClientId(id)
         if (clientSecret.isNotBlank()) settingsStore.saveStravaClientSecret(clientSecret.trim())
-        _uiState.update { it.copy(stravaState = StravaState.Message("키를 저장했습니다.")) }
+        if (!silent) {
+            _uiState.update { it.copy(stravaState = StravaState.Message("키를 저장했습니다. (ID $id)")) }
+        }
+        return true
     }
 
     fun saveStravaRule(radiusM: Int, fromHour: Int, toHour: Int, title: String, targetList: String?) {

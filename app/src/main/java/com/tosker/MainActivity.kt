@@ -319,8 +319,12 @@ class MainActivity : ComponentActivity() {
     /** Strava 로그인 페이지를 브라우저로 연다. */
     private fun openStravaLogin() {
         val clientId = viewModel.stravaClientId()
-        if (clientId.isBlank()) {
-            Toast.makeText(this, "먼저 Client ID를 저장하세요.", Toast.LENGTH_LONG).show()
+        if (clientId.isBlank() || !clientId.all(Char::isDigit)) {
+            Toast.makeText(
+                this,
+                "Client ID(숫자)를 먼저 저장하세요. strava.com/settings/api 에서 확인할 수 있습니다.",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
         runCatching {

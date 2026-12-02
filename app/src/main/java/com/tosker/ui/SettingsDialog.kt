@@ -3,6 +3,7 @@ package com.tosker.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -431,7 +433,8 @@ data class StravaSettings(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StravaSection(uiState: UiState, s: StravaSettings) {
-    var clientId by remember(s.clientId) { mutableStateOf(s.clientId) }
+    // 예전에 잘못 저장된 값(이메일 등)이 있으면 숫자만 남겨서 보여준다.
+    var clientId by remember(s.clientId) { mutableStateOf(s.clientId.filter(Char::isDigit)) }
     var secret by remember(s.clientSecret) { mutableStateOf(s.clientSecret) }
     var radius by remember(s.radiusM) { mutableStateOf(s.radiusM.toString()) }
     var from by remember(s.fromHour) { mutableStateOf(s.fromHour.toString()) }
@@ -454,10 +457,20 @@ private fun StravaSection(uiState: UiState, s: StravaSettings) {
             color = MaterialTheme.colorScheme.outline
         )
 
+        Text(
+            "strava.com/settings/api 에서 앱을 만들고, 콜백 도메인을 localhost 로 두세요. " +
+                    "거기 나오는 클라이언트 ID(숫자)와 클라이언트 비밀을 아래에 넣습니다. " +
+                    "이메일이나 Strava 비밀번호가 아닙니다.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.outline
+        )
         OutlinedTextField(
             value = clientId,
-            onValueChange = { clientId = it },
-            label = { Text("Strava Client ID") },
+            // 숫자만 받는다. 이메일을 넣으면 Strava가 client_id invalid를 돌려준다.
+            onValueChange = { clientId = it.filter(Char::isDigit) },
+            label = { Text("Strava Client ID (숫자)") },
+            supportingText = { Text("예: 123456") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -465,6 +478,7 @@ private fun StravaSection(uiState: UiState, s: StravaSettings) {
             value = secret,
             onValueChange = { secret = it },
             label = { Text("Strava Client Secret") },
+            supportingText = { Text("영문·숫자 40자") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth()

@@ -32,6 +32,7 @@ import com.google.api.services.calendar.CalendarScopes
 import com.google.api.services.drive.DriveScopes
 import com.google.api.services.tasks.TasksScopes
 import com.tosker.reminder.HabitReminder
+import com.tosker.strava.StravaClient
 import com.tosker.ui.ToskerApp
 import com.tosker.update.UpdateInfo
 import com.tosker.viewmodel.ToskerViewModel
@@ -242,6 +243,34 @@ class MainActivity : ComponentActivity() {
         HabitReminder.apply(this)
     }
 
+    /** Strava 로그인 후 브라우저가 돌려준 code 를 받아 연결을 마친다. */
+    private fun handleStravaRedirect(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != "http" || data.host != "localhost") return
+        val code = data.getQueryParameter("code")
+        if (!code.isNullOrBlank()) viewModel.completeStravaAuth(code)
+    }
+
+    /** Strava 로그인 페이지를 브라우저로 연다. */
+    private fun openStravaLogin() {
+        val clientId = viewModel.stravaClientId()
+        if (clientId.isBlank()) {
+            Toast.makeText(this, "먼저 Client ID를 저장하세요.", Toast.LENGTH_LONG).show()
+            return
+        }
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(StravaClient.authorizeUrl(clientId))))
+        }.onFailure {
+            Toast.makeText(this, "브라우저를 열 수 없습니다.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleStravaRedirect(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -282,6 +311,9 @@ class MainActivity : ComponentActivity() {
             viewModel.setLoggedOut()
         }
 
+        viewModel.refreshStravaConnected()
+        handleStravaRedirect(intent)
+
         setContent {
             ToskerApp(
                 viewModel = viewModel,
@@ -294,6 +326,7 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onStartVoice = ::startVoiceInput,
+                onStravaLogin = ::openStravaLogin,
                 onScanDocument = ::launchDocumentPicker,
                 onUpdateClick = { info -> downloadAndInstall(info) },
                 onDismiss = { finish() }

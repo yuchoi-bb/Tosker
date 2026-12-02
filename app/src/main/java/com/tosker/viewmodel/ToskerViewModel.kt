@@ -24,6 +24,8 @@ import com.tosker.settings.CategoryDefaults
 import com.tosker.settings.ListConfig
 import com.tosker.settings.SettingsStore
 import com.tosker.settings.ShortcutConfig
+import com.tosker.strava.StravaClient
+import com.tosker.strava.distanceMeters
 import com.tosker.sync.DriveSettingsSync
 import com.tosker.update.UpdateChecker
 import com.tosker.update.UpdateInfo
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
@@ -157,6 +160,24 @@ sealed class HabitGridState {
     data class Error(val message: String) : HabitGridState()
 }
 
+/** Strava 활동 하나를 화면에 보여줄 때 쓰는 요약 */
+data class StravaActivityRow(
+    val id: Long,
+    val name: String,
+    val startLocal: LocalDateTime,
+    val latitude: Double?,
+    val longitude: Double?
+)
+
+/** Strava → 할일 자동 등록의 진행 상태 */
+sealed class StravaState {
+    object Idle : StravaState()
+    object Working : StravaState()
+    /** 기준 위치를 고르려고 최근 활동을 보여주는 중 */
+    data class PickPlace(val activities: List<StravaActivityRow>) : StravaState()
+    data class Message(val text: String, val isError: Boolean = false) : StravaState()
+}
+
 data class UiState(
     val authState: AuthState = AuthState.Loading,
     val authError: String? = null,
@@ -177,7 +198,11 @@ data class UiState(
     /** 습관 격자에 쓸 Tasks 목록 id */
     val habitListId: String? = null,
     /** 한 줄 일기를 담을 Tasks 목록 id */
-    val journalListId: String? = null
+    val journalListId: String? = null,
+    /** Strava 연동 상태 */
+    val stravaState: StravaState = StravaState.Idle,
+    /** Strava 계정이 연결돼 있는지 */
+    val stravaConnected: Boolean = false
 )
 
 /** 설정 동기화(Google Drive 앱 전용 폴더) 상태 */
@@ -469,6 +494,249 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearError() {
         _uiState.update { it.copy(uploadState = UploadState.Idle) }
+    }
+
+    // ── Strava 활동 → 할일 자동 등록 ────────────────────────────────
+
+    /** 설정 화면에서 읽어가는 값들 */
+    fun stravaClientId(): String = settingsStore.loadStravaClientId().orEmpty()
+    fun stravaClientSecret(): String = settingsStore.loadStravaClientSecret().orEmpty()
+    fun stravaPlace(): Pair<Double, Double>? = settingsStore.loadStravaPlace()
+    fun stravaRadiusM(): Int = settingsStore.loadStravaRadiusM()
+    fun stravaFromHour(): Int = settingsStore.loadStravaFromHour()
+    fun stravaToHour(): Int = settingsStore.loadStravaToHour()
+    fun stravaTaskTitle(): String = settingsStore.loadStravaTaskTitle()
+    fun stravaTargetList(): String? = settingsStore.loadStravaTargetList()
+
+    fun saveStravaKeys(clientId: String, clientSecret: String) {
+        settingsStore.saveStravaClientId(clientId)
+        if (clientSecret.isNotBlank()) settingsStore.saveStravaClientSecret(clientSecret)
+    }
+
+    fun saveStravaRule(radiusM: Int, fromHour: Int, toHour: Int, title: String, targetList: String?) {
+        settingsStore.saveStravaRadiusM(radiusM)
+        settingsStore.saveStravaHours(fromHour, toHour)
+        settingsStore.saveStravaTaskTitle(title)
+        settingsStore.saveStravaTargetList(targetList)
+    }
+
+    fun clearStravaMessage() {
+        _uiState.update { it.copy(stravaState = StravaState.Idle) }
+    }
+
+    fun refreshStravaConnected() {
+        _uiState.update {
+            it.copy(stravaConnected = settingsStore.loadStravaRefreshToken() != null)
+        }
+    }
+
+    fun disconnectStrava() {
+        settingsStore.saveStravaRefreshToken(null)
+        _uiState.update {
+            it.copy(
+                stravaConnected = false,
+                stravaState = StravaState.Message("Strava 연결을 끊었습니다.")
+            )
+        }
+    }
+
+    /** 브라우저가 돌려준 code 로 Strava 연결을 마친다. */
+    fun completeStravaAuth(code: String) {
+        val clientId = settingsStore.loadStravaClientId()
+        val secret = settingsStore.loadStravaClientSecret()
+        if (clientId.isNullOrBlank() || secret.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(stravaState = StravaState.Message("먼저 Client ID와 Secret을 저장하세요.", true))
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(stravaState = StravaState.Working) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching { StravaClient.exchangeCode(clientId, secret, code) }
+            }
+            _uiState.update {
+                if (result.isSuccess) {
+                    settingsStore.saveStravaRefreshToken(result.getOrThrow().refreshToken)
+                    it.copy(
+                        stravaConnected = true,
+                        stravaState = StravaState.Message("Strava에 연결되었습니다.")
+                    )
+                } else {
+                    it.copy(
+                        stravaState = StravaState.Message(
+                            result.exceptionOrNull()?.message ?: "Strava 연결 실패", true
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /** 액세스 토큰을 새로 받아온다(만료가 짧아 매번 갱신한다). */
+    private fun freshAccessToken(): String {
+        val clientId = settingsStore.loadStravaClientId()
+            ?: throw IllegalStateException("Client ID가 없습니다.")
+        val secret = settingsStore.loadStravaClientSecret()
+            ?: throw IllegalStateException("Client Secret이 없습니다.")
+        val refresh = settingsStore.loadStravaRefreshToken()
+            ?: throw IllegalStateException("Strava에 연결되어 있지 않습니다.")
+        val tokens = StravaClient.refresh(clientId, secret, refresh)
+        settingsStore.saveStravaRefreshToken(tokens.refreshToken)
+        return tokens.accessToken
+    }
+
+    /** 기준 위치를 고르려고 최근 활동을 불러온다. */
+    fun loadStravaActivitiesForPlace() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(stravaState = StravaState.Working) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val token = freshAccessToken()
+                    StravaClient.listActivities(token, LocalDate.now().minusDays(30))
+                        .filter { it.latitude != null }
+                        .sortedByDescending { it.startLocal }
+                        .take(30)
+                        .map {
+                            StravaActivityRow(it.id, it.name, it.startLocal, it.latitude, it.longitude)
+                        }
+                }
+            }
+            _uiState.update {
+                if (result.isSuccess) {
+                    val rows = result.getOrThrow()
+                    if (rows.isEmpty()) {
+                        it.copy(
+                            stravaState = StravaState.Message("위치가 있는 최근 활동이 없습니다.", true)
+                        )
+                    } else {
+                        it.copy(stravaState = StravaState.PickPlace(rows))
+                    }
+                } else {
+                    it.copy(
+                        stravaState = StravaState.Message(
+                            result.exceptionOrNull()?.message ?: "활동을 불러오지 못했습니다.", true
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun setStravaPlaceFromActivity(row: StravaActivityRow) {
+        val lat = row.latitude ?: return
+        val lng = row.longitude ?: return
+        settingsStore.saveStravaPlace(lat, lng)
+        _uiState.update {
+            it.copy(stravaState = StravaState.Message("「${row.name}」 위치를 기준점으로 저장했습니다."))
+        }
+    }
+
+    /**
+     * 오늘 Strava 활동 중 조건(시간대 + 기준 위치 근처)에 맞는 게 있으면
+     * 설정한 목록에 "MM.DD ..." 할 일을 만든다. 같은 날 한 번만 만든다.
+     *
+     * [silent]가 true면 결과 메시지를 띄우지 않는다(앱 켤 때 자동 확인용).
+     */
+    fun checkStravaAndAddTask(silent: Boolean = false) {
+        val service = tasksService ?: return
+        val place = settingsStore.loadStravaPlace()
+        val targetList = settingsStore.loadStravaTargetList() ?: _uiState.value.selectedTaskList?.id
+        if (settingsStore.loadStravaRefreshToken() == null) {
+            if (!silent) {
+                _uiState.update {
+                    it.copy(stravaState = StravaState.Message("먼저 Strava에 연결하세요.", true))
+                }
+            }
+            return
+        }
+        if (place == null) {
+            if (!silent) {
+                _uiState.update {
+                    it.copy(stravaState = StravaState.Message("먼저 기준 위치를 지정하세요.", true))
+                }
+            }
+            return
+        }
+        if (targetList == null) return
+
+        val today = LocalDate.now()
+        if (settingsStore.loadStravaLastDate() == today.toString()) {
+            if (!silent) {
+                _uiState.update {
+                    it.copy(stravaState = StravaState.Message("오늘은 이미 등록했습니다."))
+                }
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            if (!silent) _uiState.update { it.copy(stravaState = StravaState.Working) }
+
+            val radius = settingsStore.loadStravaRadiusM()
+            val fromHour = settingsStore.loadStravaFromHour()
+            val toHour = settingsStore.loadStravaToHour()
+            val titleTemplate = settingsStore.loadStravaTaskTitle()
+
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val token = freshAccessToken()
+                    val matched = StravaClient.listActivities(token, today).firstOrNull { act ->
+                        val lat = act.latitude ?: return@firstOrNull false
+                        val lng = act.longitude ?: return@firstOrNull false
+                        act.startLocal.toLocalDate() == today &&
+                                act.startLocal.hour in fromHour until toHour &&
+                                distanceMeters(place.first, place.second, lat, lng) <= radius
+                    } ?: return@runCatching null
+
+                    val title = titleTemplate.replace(
+                        "{날짜}",
+                        today.format(DateTimeFormatter.ofPattern("MM.dd"))
+                    )
+                    val stamp = today
+                        .atStartOfDay(ZoneId.of("UTC"))
+                        .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"))
+
+                    service.tasks().insert(
+                        targetList,
+                        Task().apply {
+                            this.title = title
+                            due = stamp
+                        }
+                    ).execute()
+                    title to matched.name
+                }
+            }
+
+            when {
+                result.isFailure -> if (!silent) {
+                    _uiState.update {
+                        it.copy(
+                            stravaState = StravaState.Message(
+                                result.exceptionOrNull()?.message ?: "확인 실패", true
+                            )
+                        )
+                    }
+                }
+                result.getOrNull() == null -> if (!silent) {
+                    _uiState.update {
+                        it.copy(
+                            stravaState = StravaState.Message("조건에 맞는 오늘 활동이 없습니다.")
+                        )
+                    }
+                }
+                else -> {
+                    settingsStore.saveStravaLastDate(today.toString())
+                    val (title, actName) = result.getOrThrow()!!
+                    _uiState.update {
+                        it.copy(
+                            stravaState = StravaState.Message("「$actName」 확인 → '$title' 등록됨")
+                        )
+                    }
+                }
+            }
+        }
     }
 
     // ── 습관 격자 캐시 (기기 저장) ──────────────────────────────────

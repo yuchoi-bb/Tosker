@@ -10,6 +10,7 @@ import com.tosker.viewmodel.ToskerViewModel
 @Composable
 fun ToskerApp(
     viewModel: ToskerViewModel,
+    onStravaLogin: () -> Unit,
     onSignInClick: () -> Unit,
     onSignOutClick: () -> Unit,
     onStartVoice: () -> Unit,
@@ -54,6 +55,25 @@ fun ToskerApp(
             onCloseHabitGrid = viewModel::closeHabitGrid,
             onHabitListChange = viewModel::setHabitList,
             onJournalListChange = viewModel::setJournalList,
+            onPickStravaPlace = viewModel::setStravaPlaceFromActivity,
+            onClearStravaMessage = viewModel::clearStravaMessage,
+            strava = StravaSettings(
+                connected = uiState.stravaConnected,
+                clientId = viewModel.stravaClientId(),
+                clientSecret = viewModel.stravaClientSecret(),
+                place = viewModel.stravaPlace(),
+                radiusM = viewModel.stravaRadiusM(),
+                fromHour = viewModel.stravaFromHour(),
+                toHour = viewModel.stravaToHour(),
+                taskTitle = viewModel.stravaTaskTitle(),
+                targetListId = viewModel.stravaTargetList(),
+                onSaveKeys = viewModel::saveStravaKeys,
+                onLogin = onStravaLogin,
+                onDisconnect = viewModel::disconnectStrava,
+                onPickPlace = viewModel::loadStravaActivitiesForPlace,
+                onSaveRule = viewModel::saveStravaRule,
+                onCheckNow = { viewModel.checkStravaAndAddTask() }
+            ),
             onSaveJournal = viewModel::saveJournal,
             onSyncNow = viewModel::syncSettings,
             onRunShortcut = viewModel::runShortcut,

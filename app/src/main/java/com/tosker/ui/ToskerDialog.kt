@@ -6,6 +6,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -91,6 +93,9 @@ fun ToskerDialog(
     onCloseHabitGrid: () -> Unit,
     onHabitListChange: (String?) -> Unit,
     onJournalListChange: (String?) -> Unit,
+    strava: StravaSettings,
+    onPickStravaPlace: (com.tosker.viewmodel.StravaActivityRow) -> Unit,
+    onClearStravaMessage: () -> Unit,
     onSaveJournal: (date: java.time.LocalDate, text: String) -> Unit,
     onSyncNow: () -> Unit,
     onRunShortcut: (slot: Int) -> Unit,
@@ -486,6 +491,68 @@ fun ToskerDialog(
         )
     }
 
+    // Strava 활동에서 기준 위치 고르기 / 결과 알림
+    when (val st = uiState.stravaState) {
+        is com.tosker.viewmodel.StravaState.PickPlace -> AlertDialog(
+            onDismissRequest = onClearStravaMessage,
+            title = { Text("기준 위치 고르기") },
+            text = {
+                Column {
+                    Text(
+                        "이 활동이 시작된 지점을 기준 위치로 씁니다.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        st.activities.forEach { row ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPickStravaPlace(row) }
+                                    .padding(vertical = 6.dp)
+                            ) {
+                                Text(row.name, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    row.startLocal.format(
+                                        DateTimeFormatter.ofPattern("M/d HH:mm")
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onClearStravaMessage) { Text("닫기") }
+            }
+        )
+
+        is com.tosker.viewmodel.StravaState.Message -> AlertDialog(
+            onDismissRequest = onClearStravaMessage,
+            title = { Text("Strava") },
+            text = {
+                Text(
+                    st.text,
+                    color = if (st.isError) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurface
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onClearStravaMessage) { Text("확인") }
+            }
+        )
+
+        else -> {}
+    }
+
     // 습관 격자 화면 (좌→우 스와이프)
     HabitGridDialog(
         state = uiState.habitGridState,
@@ -519,6 +586,7 @@ fun ToskerDialog(
             onSyncNow = onSyncNow,
             onHabitListChange = onHabitListChange,
             onJournalListChange = onJournalListChange,
+            strava = strava,
             onSignOut = {
                 showSettings = false
                 onSignOut()

@@ -238,6 +238,90 @@ class SettingsStore(context: Context) {
 
     private fun habitCacheKey(listId: String, month: String) = "habit_cache2_${listId}_$month"
 
+    // ── Strava → 할일 자동 등록 규칙 ──────────────────────────────
+
+    /** Strava 앱의 Client ID (민감하지 않음) */
+    fun loadStravaClientId(): String? =
+        prefs.getString(KEY_STRAVA_CLIENT_ID, null)?.takeIf { it.isNotBlank() }
+
+    fun saveStravaClientId(v: String) {
+        prefs.edit().putString(KEY_STRAVA_CLIENT_ID, v.trim()).apply()
+    }
+
+    /** Client Secret / 갱신 토큰은 암호화된 저장소에 둔다. */
+    fun loadStravaClientSecret(): String? =
+        securePrefs.getString(KEY_STRAVA_SECRET, null)?.takeIf { it.isNotBlank() }
+
+    fun saveStravaClientSecret(v: String) {
+        securePrefs.edit().putString(KEY_STRAVA_SECRET, v.trim()).apply()
+    }
+
+    fun loadStravaRefreshToken(): String? =
+        securePrefs.getString(KEY_STRAVA_REFRESH, null)?.takeIf { it.isNotBlank() }
+
+    fun saveStravaRefreshToken(v: String?) {
+        securePrefs.edit().apply {
+            if (v.isNullOrBlank()) remove(KEY_STRAVA_REFRESH) else putString(KEY_STRAVA_REFRESH, v)
+        }.apply()
+    }
+
+    /** 기준 위치. 설정 전에는 null */
+    fun loadStravaPlace(): Pair<Double, Double>? {
+        if (!prefs.contains(KEY_STRAVA_LAT)) return null
+        val lat = prefs.getFloat(KEY_STRAVA_LAT, 0f).toDouble()
+        val lng = prefs.getFloat(KEY_STRAVA_LNG, 0f).toDouble()
+        return lat to lng
+    }
+
+    fun saveStravaPlace(lat: Double, lng: Double) {
+        prefs.edit()
+            .putFloat(KEY_STRAVA_LAT, lat.toFloat())
+            .putFloat(KEY_STRAVA_LNG, lng.toFloat())
+            .apply()
+    }
+
+    fun loadStravaRadiusM(): Int = prefs.getInt(KEY_STRAVA_RADIUS, 300)
+
+    fun saveStravaRadiusM(v: Int) {
+        prefs.edit().putInt(KEY_STRAVA_RADIUS, v.coerceIn(50, 5000)).apply()
+    }
+
+    /** 활동 시작 시각이 이 구간 안이어야 한다 (기본 10~14시) */
+    fun loadStravaFromHour(): Int = prefs.getInt(KEY_STRAVA_FROM, 10)
+    fun loadStravaToHour(): Int = prefs.getInt(KEY_STRAVA_TO, 14)
+
+    fun saveStravaHours(from: Int, to: Int) {
+        prefs.edit()
+            .putInt(KEY_STRAVA_FROM, from.coerceIn(0, 23))
+            .putInt(KEY_STRAVA_TO, to.coerceIn(0, 24))
+            .apply()
+    }
+
+    /** 만들 할 일 제목. {날짜}는 MM.DD 로 바뀐다. */
+    fun loadStravaTaskTitle(): String =
+        prefs.getString(KEY_STRAVA_TITLE, null) ?: "{날짜} GHRP 점심 -30"
+
+    fun saveStravaTaskTitle(v: String) {
+        prefs.edit().putString(KEY_STRAVA_TITLE, v).apply()
+    }
+
+    /** 할 일을 넣을 목록 */
+    fun loadStravaTargetList(): String? =
+        prefs.getString(KEY_STRAVA_TARGET, null)?.takeIf { it.isNotBlank() }
+
+    fun saveStravaTargetList(listId: String?) {
+        prefs.edit().apply {
+            if (listId.isNullOrBlank()) remove(KEY_STRAVA_TARGET) else putString(KEY_STRAVA_TARGET, listId)
+        }.apply()
+    }
+
+    /** 같은 날 두 번 넣지 않도록 마지막으로 등록한 날짜를 남겨둔다. */
+    fun loadStravaLastDate(): String? = prefs.getString(KEY_STRAVA_LAST_DATE, null)
+
+    fun saveStravaLastDate(date: String) {
+        prefs.edit().putString(KEY_STRAVA_LAST_DATE, date).apply()
+    }
+
     /** 설정이 마지막으로 바뀐 시각(epoch millis). 동기화 충돌 해결에 쓴다. */
     fun loadUpdatedAt(): Long = prefs.getLong(KEY_UPDATED_AT, 0L)
 
@@ -321,6 +405,17 @@ class SettingsStore(context: Context) {
         const val KEY_UPDATED_AT = "settings_updated_at"
         const val KEY_HABIT_LIST = "habit_list_id"
         const val KEY_JOURNAL_LIST = "journal_list_id"
+        const val KEY_STRAVA_CLIENT_ID = "strava_client_id"
+        const val KEY_STRAVA_SECRET = "strava_client_secret"
+        const val KEY_STRAVA_REFRESH = "strava_refresh_token"
+        const val KEY_STRAVA_LAT = "strava_lat"
+        const val KEY_STRAVA_LNG = "strava_lng"
+        const val KEY_STRAVA_RADIUS = "strava_radius_m"
+        const val KEY_STRAVA_FROM = "strava_from_hour"
+        const val KEY_STRAVA_TO = "strava_to_hour"
+        const val KEY_STRAVA_TITLE = "strava_task_title"
+        const val KEY_STRAVA_TARGET = "strava_target_list"
+        const val KEY_STRAVA_LAST_DATE = "strava_last_date"
         const val KEY_REMINDER = "reminder_enabled"
     }
 }

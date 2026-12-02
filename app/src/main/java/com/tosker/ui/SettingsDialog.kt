@@ -47,6 +47,8 @@ fun SettingsDialog(
     onSyncNow: () -> Unit,
     onHabitListChange: (String?) -> Unit,
     onJournalListChange: (String?) -> Unit,
+    strava: StravaSettings,
+
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -185,6 +187,10 @@ fun SettingsDialog(
                         }
                     }
                 }
+
+                Divider()
+
+                StravaSection(uiState = uiState, s = strava)
 
                 Divider()
 
@@ -393,5 +399,172 @@ private fun ListConfigRow(
         }
 
         Divider()
+    }
+}
+
+/** 설정 화면이 Strava 연동에 쓰는 값과 동작을 한 덩어리로 넘긴다. */
+data class StravaSettings(
+    val connected: Boolean,
+    val clientId: String,
+    val clientSecret: String,
+    val place: Pair<Double, Double>?,
+    val radiusM: Int,
+    val fromHour: Int,
+    val toHour: Int,
+    val taskTitle: String,
+    val targetListId: String?,
+    val onSaveKeys: (clientId: String, secret: String) -> Unit,
+    val onLogin: () -> Unit,
+    val onDisconnect: () -> Unit,
+    val onPickPlace: () -> Unit,
+    val onSaveRule: (radiusM: Int, fromHour: Int, toHour: Int, title: String, listId: String?) -> Unit,
+    val onCheckNow: () -> Unit
+)
+
+/**
+ * Strava 활동 이력을 보고 조건에 맞으면 할 일을 자동으로 넣는 규칙 설정.
+ * Strava에는 쓰지 않고 읽기만 한다.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StravaSection(uiState: UiState, s: StravaSettings) {
+    var clientId by remember(s.clientId) { mutableStateOf(s.clientId) }
+    var secret by remember(s.clientSecret) { mutableStateOf(s.clientSecret) }
+    var radius by remember(s.radiusM) { mutableStateOf(s.radiusM.toString()) }
+    var from by remember(s.fromHour) { mutableStateOf(s.fromHour.toString()) }
+    var to by remember(s.toHour) { mutableStateOf(s.toHour.toString()) }
+    var title by remember(s.taskTitle) { mutableStateOf(s.taskTitle) }
+    var targetList by remember(s.targetListId) { mutableStateOf(s.targetListId) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "Strava → 할일 자동 등록",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.outline
+        )
+        Text(
+            "오늘 Strava 활동 중 정한 시간대에 기준 위치 근처에서 시작한 게 있으면 " +
+                    "할 일을 자동으로 만듭니다. Strava는 읽기만 하며, 하루에 한 번만 등록합니다.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.outline
+        )
+
+        OutlinedTextField(
+            value = clientId,
+            onValueChange = { clientId = it },
+            label = { Text("Strava Client ID") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = secret,
+            onValueChange = { secret = it },
+            label = { Text("Strava Client Secret") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TextButton(onClick = { s.onSaveKeys(clientId, secret) }) { Text("키 저장") }
+            if (s.connected) {
+                TextButton(onClick = s.onDisconnect) {
+                    Text("연결 끊기", color = MaterialTheme.colorScheme.error)
+                }
+            } else {
+                TextButton(onClick = s.onLogin) { Text("Strava 연결") }
+            }
+        }
+        Text(
+            if (s.connected) "연결됨" else "연결 안 됨",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (s.connected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outline
+        )
+
+        // 기준 위치
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = s.place?.let { "기준 위치: %.5f, %.5f".format(it.first, it.second) }
+                    ?: "기준 위치: 없음",
+                style = MaterialTheme.typography.labelSmall
+            )
+            TextButton(onClick = s.onPickPlace, enabled = s.connected) {
+                Text("활동에서 고르기")
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(
+                value = radius,
+                onValueChange = { radius = it.filter(Char::isDigit) },
+                label = { Text("반경(m)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = from,
+                onValueChange = { from = it.filter(Char::isDigit) },
+                label = { Text("시작시") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = to,
+                onValueChange = { to = it.filter(Char::isDigit) },
+                label = { Text("끝시") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = { Text("만들 할 일 제목") },
+            supportingText = { Text("{날짜} 는 12.02 처럼 바뀝니다") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Text("등록할 목록", style = MaterialTheme.typography.labelSmall)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            uiState.taskLists.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    pair.forEach { list ->
+                        FilterChip(
+                            selected = targetList == list.id,
+                            onClick = { targetList = if (targetList == list.id) null else list.id },
+                            label = {
+                                Text(
+                                    list.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TextButton(onClick = {
+                s.onSaveRule(
+                    radius.toIntOrNull() ?: 300,
+                    from.toIntOrNull() ?: 10,
+                    to.toIntOrNull() ?: 14,
+                    title,
+                    targetList
+                )
+            }) { Text("규칙 저장") }
+            TextButton(onClick = s.onCheckNow, enabled = s.connected) { Text("지금 확인") }
+        }
     }
 }

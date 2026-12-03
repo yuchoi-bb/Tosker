@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 참새 아이콘의 배경. 그림 자체가 검은 바탕이라 같은 색으로 맞춘다. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#4285F4" />
+    <solid android:color="#000000" />
 </shape>

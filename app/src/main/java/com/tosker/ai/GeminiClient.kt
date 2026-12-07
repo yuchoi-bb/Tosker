@@ -58,7 +58,13 @@ object GeminiClient {
             - time: "14:00"처럼 특정 시각이 명시된 경우에만 24시간 형식으로 채우고,
               시각이 없으면 비워두세요(종일 일정).
             - note: "급식 미실시" 같은 비고가 있으면 채우세요.
-            - 연도가 없는 날짜는 문서의 다른 날짜와 오늘 날짜를 참고해 추정하세요.
+            - month_given: 그 일정에 "몇 월"인지가 원문에 적혀 있으면 true,
+              일(日)이나 요일만 있으면 false.
+            - 숫자 뒤에 요일이 오는 "7.월:", "8.화:", "13.일:" 같은 표기에서
+              앞의 숫자는 월이 아니라 '일'입니다. 7.월은 7일 월요일이라는 뜻이고
+              7월이 아닙니다. 이런 경우 month_given 은 false 입니다.
+            - 연도나 월이 없는 날짜는 오늘 날짜를 기준으로 가장 가까운
+              앞으로 올 날짜로 추정하세요(이미 지난 날짜로 만들지 마세요).
             - 표에서는 각 행이 하나의 일정입니다.
             - "예시"라고 표시된 항목은 실제 일정이 아니므로 제외하세요.
         """.trimIndent()
@@ -78,6 +84,7 @@ object GeminiClient {
                         put("end_date", JSONObject().put("type", "STRING"))
                         put("time", JSONObject().put("type", "STRING"))
                         put("note", JSONObject().put("type", "STRING"))
+                        put("month_given", JSONObject().put("type", "BOOLEAN"))
                     }
                 )
                 put("required", JSONArray().put("title").put("date"))
@@ -162,7 +169,20 @@ object GeminiClient {
             val time = obj.optString("time").takeIf { it.isNotBlank() && it != "null" }
             val note = obj.optString("note").takeIf { it.isNotBlank() && it != "null" }
 
-            events.add(ExtractedEvent(title = title, date = date, endDate = endDate, time = time, note = note))
+            // 기본값을 true로 두면 월이 없는 글까지 그대로 믿게 되므로,
+            // 값이 안 왔을 때는 "월이 안 적혀 있었다"로 본다.
+            val monthGiven = obj.optBoolean("month_given", false)
+
+            events.add(
+                ExtractedEvent(
+                    title = title,
+                    date = date,
+                    endDate = endDate,
+                    time = time,
+                    note = note,
+                    monthGiven = monthGiven
+                )
+            )
         }
         return events
     }

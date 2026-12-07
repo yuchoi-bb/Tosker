@@ -94,6 +94,8 @@ fun ToskerApp(
             initialApiKey = viewModel.loadGeminiApiKey(),
             onApiKeySave = viewModel::saveGeminiApiKey,
             onReviewItemChange = viewModel::updateReviewItem,
+            onShiftDocumentMonths = viewModel::shiftDocumentMonths,
+            onDocumentTaskListChange = viewModel::setDocumentTaskList,
             onConfirmDocumentUpload = viewModel::confirmDocumentUpload,
             onDismissDocumentScan = viewModel::dismissDocumentScan,
             onDismiss = onDismiss

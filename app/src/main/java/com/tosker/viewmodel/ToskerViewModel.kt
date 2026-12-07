@@ -48,6 +48,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -104,7 +105,14 @@ sealed class DocumentScanState {
     object TextInput : DocumentScanState()
 
     object Analyzing : DocumentScanState()
-    data class Review(val items: List<ReviewableEvent>) : DocumentScanState()
+    /**
+     * 검토 단계.
+     * [taskListId]는 태스크로 올릴 때 넣을 목록이며, 항목 전체에 똑같이 적용된다.
+     */
+    data class Review(
+        val items: List<ReviewableEvent>,
+        val taskListId: String? = null
+    ) : DocumentScanState()
     object Uploading : DocumentScanState()
     data class Done(val successCount: Int, val failCount: Int) : DocumentScanState()
     data class Error(val message: String) : DocumentScanState()
@@ -1060,8 +1068,14 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(documentScanState = DocumentScanState.Error("문서에서 날짜가 있는 일정을 찾지 못했어요."))
                     }
                 } else {
-                    _uiState.update {
-                        it.copy(documentScanState = DocumentScanState.Review(events.map { e -> ReviewableEvent(e) }))
+                    val fixed = rebaseMonthlessToUpcoming(events)
+                    _uiState.update { ui ->
+                        ui.copy(
+                            documentScanState = DocumentScanState.Review(
+                                items = fixed.map { e -> ReviewableEvent(e) },
+                                taskListId = ui.selectedTaskList?.id
+                            )
+                        )
                     }
                 }
             }.onFailure { e ->
@@ -1072,24 +1086,96 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * 월이 적혀 있지 않던 일정을 오늘 기준으로 다가올 날짜에 맞춘다.
+     *
+     * "7.월: 조깅"처럼 일(日)과 요일만 있는 글은 7월로 읽히기 쉽다.
+     * 그래서 월이 없던 항목들만 모아, 첫 항목이 오늘 이후가 되는
+     * 가장 가까운 달에 올려놓는다. 중간에 날짜가 작아지면
+     * (28, 29, 30, 1, 2처럼) 달을 넘긴 것으로 보고 다음 달로 넘긴다.
+     */
+    private fun rebaseMonthlessToUpcoming(events: List<ExtractedEvent>): List<ExtractedEvent> {
+        val monthless = events.withIndex().filter { !it.value.monthGiven }
+        if (monthless.isEmpty()) return events
+
+        val today = LocalDate.now()
+        var month = YearMonth.from(today)
+        if (dayIn(month, monthless.first().value.date.dayOfMonth).isBefore(today)) {
+            month = month.plusMonths(1)
+        }
+
+        val fixed = events.toMutableList()
+        var previousDay = 0
+        for ((index, event) in monthless) {
+            val day = event.date.dayOfMonth
+            if (day < previousDay) month = month.plusMonths(1)
+            previousDay = day
+
+            val newDate = dayIn(month, day)
+            val shift = ChronoUnit.DAYS.between(event.date, newDate)
+            fixed[index] = event.copy(
+                date = newDate,
+                endDate = event.endDate?.plusDays(shift)
+            )
+        }
+        return fixed
+    }
+
+    /** 그 달에 없는 날(2월 30일 등)이면 말일로 맞춘다. */
+    private fun dayIn(month: YearMonth, day: Int): LocalDate =
+        month.atDay(day.coerceIn(1, month.lengthOfMonth()))
+
+    /** 검토 중인 일정 전체를 한 달씩 앞뒤로 민다. */
+    fun shiftDocumentMonths(deltaMonths: Long) {
+        val current = _uiState.value.documentScanState
+        if (current !is DocumentScanState.Review) return
+
+        val moved = current.items.map { item ->
+            item.copy(
+                event = item.event.copy(
+                    date = item.event.date.plusMonths(deltaMonths),
+                    endDate = item.event.endDate?.plusMonths(deltaMonths)
+                )
+            )
+        }
+        _uiState.update { it.copy(documentScanState = current.copy(items = moved)) }
+    }
+
+    /** 태스크로 올릴 목록을 고른다. 검토 중인 항목 전체에 같이 적용된다. */
+    fun setDocumentTaskList(listId: String?) {
+        val current = _uiState.value.documentScanState
+        if (current !is DocumentScanState.Review) return
+        _uiState.update { it.copy(documentScanState = current.copy(taskListId = listId)) }
+    }
+
     fun updateReviewItem(
         index: Int,
         included: Boolean? = null,
         destination: UploadDestination? = null,
-        title: String? = null
+        title: String? = null,
+        date: LocalDate? = null
     ) {
         val current = _uiState.value.documentScanState
         if (current !is DocumentScanState.Review) return
 
         val updatedItems = current.items.mapIndexed { i, item ->
             if (i != index) return@mapIndexed item
+
+            var event = item.event
+            if (title != null) event = event.copy(title = title)
+            if (date != null) {
+                // 기간이 있는 일정이면 끝 날짜도 같은 만큼 민다.
+                val shift = ChronoUnit.DAYS.between(event.date, date)
+                event = event.copy(date = date, endDate = event.endDate?.plusDays(shift))
+            }
+
             item.copy(
                 included = included ?: item.included,
                 destination = destination ?: item.destination,
-                event = if (title != null) item.event.copy(title = title) else item.event
+                event = event
             )
         }
-        _uiState.update { it.copy(documentScanState = DocumentScanState.Review(updatedItems)) }
+        _uiState.update { it.copy(documentScanState = current.copy(items = updatedItems)) }
     }
 
     fun dismissDocumentScan() {
@@ -1103,7 +1189,7 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
     fun confirmDocumentUpload() {
         val current = _uiState.value.documentScanState
         if (current !is DocumentScanState.Review) return
-        val taskListId = _uiState.value.selectedTaskList?.id
+        val taskListId = current.taskListId ?: _uiState.value.selectedTaskList?.id
 
         val toUpload = current.items.filter { it.included }
         if (toUpload.isEmpty()) {

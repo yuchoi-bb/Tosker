@@ -110,7 +110,15 @@ fun ToskerDialog(
     todayListTitle: String?,
     initialApiKey: String,
     onApiKeySave: (String) -> Unit,
-    onReviewItemChange: (index: Int, included: Boolean?, destination: UploadDestination?, title: String?) -> Unit,
+    onReviewItemChange: (
+        index: Int,
+        included: Boolean?,
+        destination: UploadDestination?,
+        title: String?,
+        date: java.time.LocalDate?
+    ) -> Unit,
+    onShiftDocumentMonths: (Long) -> Unit,
+    onDocumentTaskListChange: (String?) -> Unit,
     onConfirmDocumentUpload: () -> Unit,
     onDismissDocumentScan: () -> Unit,
     onDismiss: () -> Unit
@@ -603,14 +611,13 @@ fun ToskerDialog(
     // 문서 스캔(사진·텍스트 → 캘린더/태스크) 창
     DocumentScanDialog(
         state = uiState.documentScanState,
-        taskListLabel = uiState.selectedTaskList?.let { list ->
-            val index = uiState.taskLists.indexOf(list)
-            uiState.listConfigs[list.id]?.label ?: CategoryDefaults.defaultLabel(index, list.title)
-        },
+        taskLists = uiState.taskLists,
         onPickImage = onPickDocumentImage,
         onShowTextInput = onShowDocumentTextInput,
         onAnalyzeText = onAnalyzeDocumentText,
         onItemChange = onReviewItemChange,
+        onShiftMonths = onShiftDocumentMonths,
+        onTaskListChange = onDocumentTaskListChange,
         onConfirm = onConfirmDocumentUpload,
         onDismiss = onDismissDocumentScan
     )

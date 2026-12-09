@@ -90,6 +90,7 @@ fun ToskerApp(
             onSaveJournal = viewModel::saveJournal,
             loadJournalDraft = viewModel::loadJournalDraft,
             saveJournalDraft = viewModel::saveJournalDraft,
+            onClearHabitMessage = viewModel::clearHabitMessage,
             onSyncNow = viewModel::syncSettings,
             onRunShortcut = viewModel::runShortcut,
             onSaveShortcut = viewModel::saveShortcut,

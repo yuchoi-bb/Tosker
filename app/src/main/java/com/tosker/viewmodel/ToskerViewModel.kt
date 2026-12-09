@@ -191,6 +191,8 @@ data class UiState(
     /** 설정의 기기 간 동기화 상태 */
     val syncState: SyncState = SyncState.Idle,
     val habitGridState: HabitGridState = HabitGridState.Hidden,
+    /** 습관 격자 안에서 보여줄 알림 (체크 실패 등) */
+    val habitMessage: String? = null,
     /** 습관 격자에 쓸 Tasks 목록 id */
     val habitListId: String? = null,
     /** 한 줄 일기를 담을 Tasks 목록 id */
@@ -247,9 +249,8 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
         context = application,
         scope = viewModelScope,
         service = { tasksService },
-        onError = { message ->
-            _uiState.update { it.copy(uploadState = UploadState.Error(message)) }
-        }
+        // 오류 문구는 컨트롤러가 들고 있다가 격자 창 안에서 보여준다.
+        // 여기서 메인 화면에 띄우면 격자 뒤에 가려 보이지 않는다.
     )
 
     init {
@@ -257,6 +258,11 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             habits.state.collect { grid ->
                 _uiState.update { it.copy(habitGridState = grid) }
+            }
+        }
+        viewModelScope.launch {
+            habits.message.collect { message ->
+                _uiState.update { it.copy(habitMessage = message) }
             }
         }
     }
@@ -899,6 +905,7 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
     fun saveJournal(date: LocalDate, text: String) = habits.saveJournal(date, text)
     fun saveJournalDraft(date: LocalDate, text: String) = habits.saveDraft(date, text)
     fun loadJournalDraft(date: LocalDate): String? = habits.loadDraft(date)
+    fun clearHabitMessage() = habits.clearMessage()
 
     /** 설정에서 한 줄 일기 목록을 지정한다. */
     fun setJournalList(listId: String?) {

@@ -50,6 +50,8 @@ fun SettingsDialog(
     onHabitListChange: (String?) -> Unit,
     onJournalListChange: (String?) -> Unit,
     strava: StravaSettings,
+    partnerEmail: String,
+    onPartnerEmailSave: (String) -> Unit,
 
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
@@ -189,6 +191,10 @@ fun SettingsDialog(
                         }
                     }
                 }
+
+                Divider()
+
+                PartnerEmailSection(partnerEmail, onPartnerEmailSave)
 
                 Divider()
 
@@ -618,6 +624,46 @@ private fun StravaSection(uiState: UiState, s: StravaSettings) {
                 )
             }) { Text("규칙 저장") }
             TextButton(onClick = s.onCheckNow, enabled = s.connected) { Text("지금 확인") }
+        }
+    }
+}
+
+/**
+ * 일정을 함께 볼 사람(배우자 등)의 Google 계정 이메일.
+ * 일정 모드에서 참석자로 초대할 때 쓴다.
+ */
+@Composable
+private fun PartnerEmailSection(initialEmail: String, onSave: (String) -> Unit) {
+    var email by remember(initialEmail) { mutableStateOf(initialEmail) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "일정 함께 보기",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.outline
+        )
+        Text(
+            "여기 적은 사람이 일정의 참석자로 들어갑니다. Google이 초대 메일을 보내고, " +
+                    "상대가 수락하면 상대 캘린더에도 같은 일정이 생깁니다.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.outline
+        )
+        OutlinedTextField(
+            value = email,
+            onValueChange = { email = it },
+            label = { Text("상대 Google 계정 이메일") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TextButton(onClick = { onSave(email) }) { Text("저장") }
+            if (initialEmail.isNotBlank()) {
+                TextButton(onClick = {
+                    email = ""
+                    onSave("")
+                }) { Text("지우기", color = MaterialTheme.colorScheme.error) }
+            }
         }
     }
 }

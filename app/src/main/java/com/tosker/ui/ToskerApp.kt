@@ -33,6 +33,13 @@ fun ToskerApp(
         is AuthState.LoggedIn -> ToskerDialog(
             uiState = uiState,
             onTaskListSelect = viewModel::selectTaskList,
+            onInputModeChange = viewModel::setInputMode,
+            onCalendarSelect = viewModel::selectCalendar,
+            onEventAllDayChange = viewModel::setEventAllDay,
+            onEventTimeChange = viewModel::setEventTime,
+            onInvitePartnerChange = viewModel::setInvitePartner,
+            partnerEmail = viewModel.partnerEmail(),
+            onPartnerEmailSave = viewModel::savePartnerEmail,
             onTaskTextChange = viewModel::updateTaskText,
             onDateChange = viewModel::updateDate,
             onUpload = viewModel::uploadTask,

@@ -361,12 +361,14 @@ class MainActivity : ComponentActivity() {
 
         val tasksScope = Scope(TasksScopes.TASKS)
         val calendarScope = Scope(CalendarScopes.CALENDAR_EVENTS)
+        // 어떤 캘린더가 있는지(G개인, 가족 등) 읽으려면 따로 필요하다.
+        val calendarListScope = Scope(CalendarScopes.CALENDAR_READONLY)
         // 설정을 기기 간 동기화하기 위한 Drive 앱 전용 폴더 접근 권한
         val driveAppDataScope = Scope(DriveScopes.DRIVE_APPDATA)
 
         val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestEmail()
-            .requestScopes(tasksScope, calendarScope, driveAppDataScope)
+            .requestScopes(tasksScope, calendarScope, calendarListScope, driveAppDataScope)
             .build()
 
         googleSignInClient = GoogleSignIn.getClient(this, gso)

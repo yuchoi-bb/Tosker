@@ -1,5 +1,10 @@
 package com.tosker.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextOverflow
+import com.tosker.viewmodel.CalendarItem
+import com.tosker.viewmodel.InputMode
+import java.time.LocalTime
 import com.tosker.habit.HabitGridDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,6 +76,13 @@ private fun nextDateForDow(dow: DayOfWeek): LocalDate {
 fun ToskerDialog(
     uiState: UiState,
     onTaskListSelect: (TaskListItem) -> Unit,
+    onInputModeChange: (InputMode) -> Unit,
+    onCalendarSelect: (String) -> Unit,
+    onEventAllDayChange: (Boolean) -> Unit,
+    onEventTimeChange: (java.time.LocalTime) -> Unit,
+    onInvitePartnerChange: (Boolean) -> Unit,
+    partnerEmail: String,
+    onPartnerEmailSave: (String) -> Unit,
     onTaskTextChange: (String) -> Unit,
     onDateChange: (LocalDate) -> Unit,
     onUpload: () -> Unit,
@@ -276,6 +288,14 @@ fun ToskerDialog(
                     }
                 }
 
+                // 일정 모드에서는 같은 자리에 캘린더(G개인, 가족 등)를 보여준다.
+                if (uiState.inputMode == InputMode.EVENT) {
+                    CalendarCircleRow(
+                        calendars = uiState.calendars,
+                        selectedId = uiState.selectedCalendarId,
+                        onSelect = onCalendarSelect
+                    )
+                } else {
                 // 카테고리 동그라미 버튼 - 실제 Tasks 목록 + 사용자 설정(이름/색상/순서)
                 // 습관 목록은 평소 할일을 넣는 곳이 아니라 버튼 줄에서 숨긴다.
                 val orderedLists = orderedTaskLists(uiState.taskLists, uiState.listConfigs)
@@ -336,6 +356,7 @@ fun ToskerDialog(
                             )
                         }
                     }
+                }
                 }
 
                 // 할 일 텍스트 입력 + 음성 버튼
@@ -402,14 +423,15 @@ fun ToskerDialog(
                     }
                 }
 
-                // 날짜 표시 + 캘린더 버튼
+                // 할일/일정 전환 + 날짜 + 날짜 고르기
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    ModeToggle(mode = uiState.inputMode, onChange = onInputModeChange)
                     Text(
-                        text = uiState.selectedDate.format(DateTimeFormatter.ofPattern("yyyy년 MM월 dd일")),
+                        text = uiState.selectedDate.format(DateTimeFormatter.ofPattern("M월 d일")),
                         style = MaterialTheme.typography.bodyLarge
                     )
                     IconButton(onClick = { showDatePicker = true }) {
@@ -419,6 +441,20 @@ fun ToskerDialog(
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
+                }
+
+                // 일정 모드에서만: 시각과 참석자
+                if (uiState.inputMode == InputMode.EVENT) {
+                    EventOptionsRow(
+                        allDay = uiState.eventAllDay,
+                        time = uiState.eventTime,
+                        invitePartner = uiState.invitePartner,
+                        partnerEmail = partnerEmail,
+                        onAllDayChange = onEventAllDayChange,
+                        onTimeChange = onEventTimeChange,
+                        onInviteChange = onInvitePartnerChange,
+                        onOpenSettings = { showSettings = true }
+                    )
                 }
 
                 // 업로드 상태 메시지
@@ -453,7 +489,12 @@ fun ToskerDialog(
                         onUpload()
                     },
                     enabled = uiState.taskText.isNotBlank()
-                            && uiState.selectedTaskList != null
+                            // 할일은 목록이, 일정은 캘린더가 골라져 있어야 한다.
+                            && if (uiState.inputMode == InputMode.EVENT) {
+                                uiState.selectedCalendarId != null
+                            } else {
+                                uiState.selectedTaskList != null
+                            }
                             && uiState.uploadState !is UploadState.Loading,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -464,7 +505,10 @@ fun ToskerDialog(
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                     } else {
-                        Text(stringResource(R.string.upload))
+                        Text(
+                            if (uiState.inputMode == InputMode.EVENT) "일정 등록"
+                            else stringResource(R.string.upload)
+                        )
                     }
                 }
 
@@ -600,6 +644,8 @@ fun ToskerDialog(
             onHabitListChange = onHabitListChange,
             onJournalListChange = onJournalListChange,
             strava = strava,
+            partnerEmail = partnerEmail,
+            onPartnerEmailSave = onPartnerEmailSave,
             onSignOut = {
                 showSettings = false
                 onSignOut()
@@ -648,6 +694,199 @@ fun ToskerDialog(
             }
         ) {
             DatePicker(state = datePickerState)
+        }
+    }
+}
+
+/** 할일로 넣을지, 캘린더 일정으로 넣을지 고르는 작은 전환 */
+@Composable
+private fun ModeToggle(mode: InputMode, onChange: (InputMode) -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        ModeToggleItem("할일", mode == InputMode.TASK) { onChange(InputMode.TASK) }
+        ModeToggleItem("일정", mode == InputMode.EVENT) { onChange(InputMode.EVENT) }
+    }
+}
+
+@Composable
+private fun ModeToggleItem(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** 일정 모드의 동그라미 줄: 쓸 수 있는 캘린더(G개인, 가족 등) */
+@Composable
+private fun CalendarCircleRow(
+    calendars: List<CalendarItem>,
+    selectedId: String?,
+    onSelect: (String) -> Unit
+) {
+    if (calendars.isEmpty()) {
+        Text(
+            "캘린더를 불러오는 중입니다. 이 화면이 계속 보이면 설정에서 로그아웃 후 다시 로그인하세요.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.outline
+        )
+        return
+    }
+
+    val circleSize = if (calendars.size >= 5) 40.dp else 52.dp
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        calendars.forEach { calendar ->
+            // 캘린더에 정해 둔 색을 그대로 쓴다. 없으면 기본 강조색.
+            val color = calendar.colorHex
+                ?.let { hex -> runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull() }
+                ?: MaterialTheme.colorScheme.primary
+            val selected = calendar.id == selectedId
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { onSelect(calendar.id) }
+                    .padding(2.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(circleSize)
+                        .clip(CircleShape)
+                        .background(if (selected) color else color.copy(alpha = 0.18f))
+                ) {
+                    Icon(
+                        Icons.Default.CalendarMonth,
+                        contentDescription = null,
+                        tint = if (selected) Color.White else color,
+                        modifier = Modifier.size(circleSize * 0.45f)
+                    )
+                }
+                Text(
+                    text = calendar.title,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (selected) color
+                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                )
+            }
+        }
+    }
+}
+
+/** 일정 모드에서만 보이는 줄: 종일/시각과 참석자 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EventOptionsRow(
+    allDay: Boolean,
+    time: LocalTime,
+    invitePartner: Boolean,
+    partnerEmail: String,
+    onAllDayChange: (Boolean) -> Unit,
+    onTimeChange: (LocalTime) -> Unit,
+    onInviteChange: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    var showTimePicker by remember { mutableStateOf(false) }
+
+    if (showTimePicker) {
+        val timeState = rememberTimePickerState(
+            initialHour = time.hour,
+            initialMinute = time.minute,
+            is24Hour = true
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    onTimeChange(LocalTime.of(timeState.hour, timeState.minute))
+                    showTimePicker = false
+                }) { Text("확인") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) { Text("취소") }
+            },
+            text = { TimePicker(state = timeState) }
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(
+                selected = allDay,
+                onClick = { onAllDayChange(true) },
+                label = { Text("종일", style = MaterialTheme.typography.labelMedium) }
+            )
+            FilterChip(
+                selected = !allDay,
+                onClick = { showTimePicker = true },
+                label = {
+                    Text(
+                        if (allDay) "시각 지정"
+                        else "%02d:%02d ~ %02d:00".format(
+                            time.hour, time.minute, (time.hour + 1) % 24
+                        ),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            )
+        }
+
+        if (partnerEmail.isBlank()) {
+            TextButton(
+                onClick = onOpenSettings,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+            ) {
+                Text(
+                    "설정에서 함께 볼 사람의 이메일을 넣으면 참석자로 초대할 수 있어요.",
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onInviteChange(!invitePartner) }
+                    .padding(end = 8.dp)
+            ) {
+                Checkbox(checked = invitePartner, onCheckedChange = onInviteChange)
+                Text(
+                    "$partnerEmail 초대",
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

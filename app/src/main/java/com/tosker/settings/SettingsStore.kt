@@ -218,6 +218,29 @@ class SettingsStore(context: Context) {
     }
 
     /** 저녁 알림 사용 여부 (기본 켜짐) */
+    /** 일정을 함께 볼 사람(배우자 등)의 Google 계정 이메일 */
+    fun loadPartnerEmail(): String? =
+        prefs.getString(KEY_PARTNER_EMAIL, null)?.takeIf { it.isNotBlank() }
+
+    fun savePartnerEmail(email: String?) {
+        prefs.edit().apply {
+            if (email.isNullOrBlank()) remove(KEY_PARTNER_EMAIL)
+            else putString(KEY_PARTNER_EMAIL, email.trim())
+        }.apply()
+        touch()
+    }
+
+    /** 마지막으로 고른 캘린더 */
+    fun loadCalendarId(): String? =
+        prefs.getString(KEY_CALENDAR_ID, null)?.takeIf { it.isNotBlank() }
+
+    fun saveCalendarId(id: String?) {
+        prefs.edit().apply {
+            if (id.isNullOrBlank()) remove(KEY_CALENDAR_ID) else putString(KEY_CALENDAR_ID, id)
+        }.apply()
+        touch()
+    }
+
     fun loadReminderEnabled(): Boolean = prefs.getBoolean(KEY_REMINDER, true)
 
     fun saveReminderEnabled(enabled: Boolean) {
@@ -383,6 +406,8 @@ class SettingsStore(context: Context) {
             .put("habitListId", loadHabitListId() ?: "")
             .put("journalListId", loadJournalListId() ?: "")
             .put("reminderEnabled", loadReminderEnabled())
+            .put("partnerEmail", loadPartnerEmail() ?: "")
+            .put("calendarId", loadCalendarId() ?: "")
             .toString()
     }
 
@@ -416,6 +441,22 @@ class SettingsStore(context: Context) {
         if (obj.has("reminderEnabled")) {
             prefs.edit().putBoolean(KEY_REMINDER, obj.optBoolean("reminderEnabled", true)).apply()
         }
+        // 일정 공유 상대와 마지막에 고른 캘린더도 기기 간에 맞춘다.
+        if (obj.has("partnerEmail")) {
+            obj.optString("partnerEmail").let { email ->
+                prefs.edit().apply {
+                    if (email.isBlank()) remove(KEY_PARTNER_EMAIL)
+                    else putString(KEY_PARTNER_EMAIL, email)
+                }.apply()
+            }
+        }
+        if (obj.has("calendarId")) {
+            obj.optString("calendarId").let { id ->
+                prefs.edit().apply {
+                    if (id.isBlank()) remove(KEY_CALENDAR_ID) else putString(KEY_CALENDAR_ID, id)
+                }.apply()
+            }
+        }
         true
     }.getOrDefault(false)
 
@@ -439,5 +480,7 @@ class SettingsStore(context: Context) {
         const val KEY_STRAVA_LAST_DATE = "strava_last_date"
         const val KEY_STRAVA_VISIT = "strava_visit_date"
         const val KEY_REMINDER = "reminder_enabled"
+        const val KEY_PARTNER_EMAIL = "partner_email"
+        const val KEY_CALENDAR_ID = "calendar_id"
     }
 }

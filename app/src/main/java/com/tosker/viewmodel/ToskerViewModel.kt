@@ -14,6 +14,7 @@ import com.google.api.services.calendar.CalendarScopes
 import com.google.api.services.drive.Drive
 import com.google.api.services.drive.DriveScopes
 import com.google.api.services.calendar.model.Event
+import com.google.api.services.calendar.model.EventAttendee
 import com.google.api.services.calendar.model.EventDateTime
 import com.google.api.services.tasks.Tasks
 import com.google.api.services.tasks.TasksScopes
@@ -87,6 +88,20 @@ fun orderedTaskLists(
 
 /** 문서 스캔으로 추출된 일정 하나를 어디에 올릴지 선택하는 대상 */
 enum class UploadDestination { CALENDAR, TASK, BOTH }
+
+/** 입력한 것을 할일로 넣을지, 캘린더 일정으로 넣을지 */
+enum class InputMode { TASK, EVENT }
+
+/**
+ * 쓸 수 있는 캘린더 하나.
+ * 구독한 공휴일 달력처럼 쓰기 권한이 없는 것은 목록에 담지 않는다.
+ */
+data class CalendarItem(
+    val id: String,
+    val title: String,
+    val colorHex: String?,
+    val isPrimary: Boolean
+)
 
 /** 리뷰 화면에서 사용자가 켜고 끄거나 수정할 수 있는, 추출된 일정 한 건 */
 data class ReviewableEvent(
@@ -183,7 +198,19 @@ data class UiState(
     /** Strava 연동 상태 */
     val stravaState: StravaState = StravaState.Idle,
     /** Strava 계정이 연결돼 있는지 */
-    val stravaConnected: Boolean = false
+    val stravaConnected: Boolean = false,
+
+    // ── 캘린더 일정 입력 ──
+    /** 할일로 넣을지, 일정으로 넣을지 */
+    val inputMode: InputMode = InputMode.TASK,
+    /** 쓸 수 있는 캘린더 (G개인, 가족 등) */
+    val calendars: List<CalendarItem> = emptyList(),
+    val selectedCalendarId: String? = null,
+    /** 종일 일정인지. 끄면 [eventTime]부터 한 시간짜리가 된다. */
+    val eventAllDay: Boolean = true,
+    val eventTime: LocalTime = LocalTime.of(19, 0),
+    /** 저장해 둔 상대를 참석자로 넣을지 */
+    val invitePartner: Boolean = false
 )
 
 /** 설정 동기화(Google Drive 앱 전용 폴더) 상태 */
@@ -365,6 +392,7 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
                 setOf(
                     TasksScopes.TASKS,
                     CalendarScopes.CALENDAR_EVENTS,
+                    CalendarScopes.CALENDAR_READONLY,
                     DriveScopes.DRIVE_APPDATA
                 )
             )
@@ -397,6 +425,7 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             loadTaskLists()
+            loadCalendars()
             syncSettings()
             // 앱을 열 때도 조용히 한 번 확인한다. (하루에 한 번만 등록된다)
             checkStravaAndAddTask(silent = true)
@@ -447,6 +476,94 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // ── 캘린더 일정 ───────────────────────────────────────────────
+
+    /**
+     * 쓸 수 있는 캘린더를 읽어온다.
+     * 공휴일처럼 구독만 한 달력은 일정을 넣을 수 없으므로 뺀다.
+     */
+    private fun loadCalendars() {
+        val service = calendarService ?: return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    service.calendarList().list().execute().items.orEmpty()
+                        .filter { it.accessRole == "owner" || it.accessRole == "writer" }
+                        .map {
+                            CalendarItem(
+                                id = it.id,
+                                title = it.summaryOverride ?: it.summary.orEmpty(),
+                                colorHex = it.backgroundColor,
+                                isPrimary = it.isPrimary == true
+                            )
+                        }
+                        // 내 기본 캘린더를 맨 앞에 둔다.
+                        .sortedByDescending { it.isPrimary }
+                }
+            }
+
+            result.onSuccess { calendars ->
+                val saved = settingsStore.loadCalendarId()
+                val selected = calendars.firstOrNull { it.id == saved }?.id
+                    ?: calendars.firstOrNull { it.isPrimary }?.id
+                    ?: calendars.firstOrNull()?.id
+                _uiState.update {
+                    it.copy(
+                        calendars = calendars,
+                        selectedCalendarId = selected,
+                        invitePartner = shouldInviteByDefault(calendars, selected)
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * 내 기본 캘린더가 아니면(가족 캘린더 등) 참석자를 기본으로 켜 둔다.
+     * 혼자 쓰는 개인 일정에 매번 초대 메일이 나가지 않게 하기 위한 것이다.
+     */
+    private fun shouldInviteByDefault(calendars: List<CalendarItem>, id: String?): Boolean {
+        if (settingsStore.loadPartnerEmail() == null) return false
+        val calendar = calendars.firstOrNull { it.id == id } ?: return false
+        return !calendar.isPrimary
+    }
+
+    fun setInputMode(mode: InputMode) {
+        _uiState.update { it.copy(inputMode = mode) }
+    }
+
+    fun selectCalendar(id: String) {
+        settingsStore.saveCalendarId(id)
+        _uiState.update {
+            it.copy(
+                selectedCalendarId = id,
+                invitePartner = shouldInviteByDefault(it.calendars, id)
+            )
+        }
+    }
+
+    fun setEventAllDay(allDay: Boolean) {
+        _uiState.update { it.copy(eventAllDay = allDay) }
+    }
+
+    fun setEventTime(time: LocalTime) {
+        _uiState.update { it.copy(eventTime = time, eventAllDay = false) }
+    }
+
+    fun setInvitePartner(invite: Boolean) {
+        _uiState.update { it.copy(invitePartner = invite) }
+    }
+
+    fun partnerEmail(): String = settingsStore.loadPartnerEmail().orEmpty()
+
+    fun savePartnerEmail(email: String) {
+        settingsStore.savePartnerEmail(email)
+        _uiState.update {
+            it.copy(invitePartner = shouldInviteByDefault(it.calendars, it.selectedCalendarId))
+        }
+        pushSettings()
+    }
+
     fun selectTaskList(item: TaskListItem) {
         _uiState.update { it.copy(selectedTaskList = item) }
     }
@@ -461,6 +578,12 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun uploadTask() {
         val state = _uiState.value
+        // 일정 모드면 캘린더로 보낸다.
+        if (state.inputMode == InputMode.EVENT) {
+            uploadEvent()
+            return
+        }
+
         val taskListId = state.selectedTaskList?.id ?: return
         val taskText = state.taskText.trim().ifEmpty { return }
 
@@ -487,6 +610,69 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update { it.copy(uploadState = UploadState.Idle) }
             } else {
                 val msg = result.exceptionOrNull()?.message ?: "업로드 실패"
+                _uiState.update { it.copy(uploadState = UploadState.Error(msg)) }
+            }
+        }
+    }
+
+    /**
+     * 입력한 내용을 고른 캘린더에 일정으로 넣는다.
+     *
+     * 참석자를 넣으면 그 사람에게 Google이 초대 메일을 보내고,
+     * 상대가 수락하면 상대 캘린더에도 같은 일정이 생긴다.
+     */
+    private fun uploadEvent() {
+        val state = _uiState.value
+        val calendarId = state.selectedCalendarId ?: run {
+            _uiState.update { it.copy(uploadState = UploadState.Error("먼저 캘린더를 고르세요.")) }
+            return
+        }
+        val service = calendarService ?: return
+        val text = state.taskText.trim().ifEmpty { return }
+
+        val partner = settingsStore.loadPartnerEmail()
+        val invite = state.invitePartner && !partner.isNullOrBlank()
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(uploadState = UploadState.Loading) }
+
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val event = Event().setSummary(text)
+
+                    if (state.eventAllDay) {
+                        val endExclusive = state.selectedDate.plusDays(1)
+                        event.start = EventDateTime()
+                            .setDate(DateTime(true, state.selectedDate.toEpochDay() * 86_400_000L, null))
+                        event.end = EventDateTime()
+                            .setDate(DateTime(true, endExclusive.toEpochDay() * 86_400_000L, null))
+                    } else {
+                        val zone = ZoneId.systemDefault()
+                        val start = state.selectedDate.atTime(state.eventTime)
+                        val end = start.plusHours(1)
+                        event.start = EventDateTime()
+                            .setDateTime(DateTime(start.atZone(zone).toInstant().toEpochMilli()))
+                        event.end = EventDateTime()
+                            .setDateTime(DateTime(end.atZone(zone).toInstant().toEpochMilli()))
+                    }
+
+                    if (invite) {
+                        event.attendees = listOf(EventAttendee().setEmail(partner))
+                    }
+
+                    val insert = service.events().insert(calendarId, event)
+                    // 초대 메일은 참석자가 있을 때만 보낸다.
+                    if (invite) insert.sendUpdates = "all"
+                    insert.execute()
+                }
+            }
+
+            if (result.isSuccess) {
+                _uiState.update { it.copy(taskText = "", uploadState = UploadState.Success) }
+                delay(1500)
+                _uiState.update { it.copy(uploadState = UploadState.Idle) }
+            } else {
+                val msg = result.exceptionOrNull()?.message ?: "일정 등록 실패"
                 _uiState.update { it.copy(uploadState = UploadState.Error(msg)) }
             }
         }

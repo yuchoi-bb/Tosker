@@ -294,6 +294,7 @@ fun ToskerDialog(
                     CalendarCircleRow(
                         calendars = uiState.calendars,
                         selectedId = uiState.selectedCalendarId,
+                        errorMessage = uiState.calendarError,
                         onSelect = onCalendarSelect
                     )
                 } else {
@@ -743,13 +744,15 @@ private fun ModeToggleItem(label: String, selected: Boolean, onClick: () -> Unit
 private fun CalendarCircleRow(
     calendars: List<CalendarItem>,
     selectedId: String?,
+    errorMessage: String?,
     onSelect: (String) -> Unit
 ) {
     if (calendars.isEmpty()) {
         Text(
-            "캘린더를 불러오는 중입니다. 이 화면이 계속 보이면 설정에서 로그아웃 후 다시 로그인하세요.",
+            errorMessage ?: "캘린더를 불러오는 중입니다…",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.outline
+            color = if (errorMessage != null) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.outline
         )
         return
     }

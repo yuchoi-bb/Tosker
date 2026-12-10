@@ -207,6 +207,8 @@ data class UiState(
     val inputMode: InputMode = InputMode.TASK,
     /** 쓸 수 있는 캘린더 (G개인, 가족 등) */
     val calendars: List<CalendarItem> = emptyList(),
+    /** 캘린더를 읽지 못한 이유 */
+    val calendarError: String? = null,
     val selectedCalendarId: String? = null,
     /** 종일 일정인지. 끄면 [eventTime]부터 한 시간짜리가 된다. */
     val eventAllDay: Boolean = true,
@@ -392,32 +394,33 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _uiState.update { it.copy(authState = AuthState.Loading, authError = null) }
 
-            // Tasks + Calendar API 서비스 초기화 (OAuth 액세스 토큰만 사용, Firebase 불필요)
-            val credential = GoogleAccountCredential.usingOAuth2(
-                context,
-                setOf(
-                    TasksScopes.TASKS,
-                    CalendarScopes.CALENDAR_EVENTS,
-                    CalendarScopes.CALENDAR_READONLY,
-                    DriveScopes.DRIVE_APPDATA
-                )
-            )
-            credential.selectedAccount = account.account
+            // 서비스마다 필요한 권한만 담은 자격증명을 따로 만든다.
+            //
+            // 예전에는 하나로 묶어 썼는데, 그러면 권한을 하나라도 아직
+            // 허락받지 못했을 때 토큰 발급이 통째로 실패해서 상관없는
+            // 기능까지(할일 등록, 습관 체크) 같이 멈춘다.
+            fun credentialFor(vararg scopes: String) =
+                GoogleAccountCredential.usingOAuth2(context, scopes.toSet()).apply {
+                    selectedAccount = account.account
+                }
+
             tasksService = Tasks.Builder(
                 NetHttpTransport(),
                 GsonFactory.getDefaultInstance(),
-                credential
+                credentialFor(TasksScopes.TASKS)
             ).setApplicationName("Tosker").build()
+
             calendarService = Calendar.Builder(
                 NetHttpTransport(),
                 GsonFactory.getDefaultInstance(),
-                credential
+                credentialFor(CalendarScopes.CALENDAR_EVENTS, CalendarScopes.CALENDAR_READONLY)
             ).setApplicationName("Tosker").build()
+
             settingsSync = DriveSettingsSync(
                 Drive.Builder(
                     NetHttpTransport(),
                     GsonFactory.getDefaultInstance(),
-                    credential
+                    credentialFor(DriveScopes.DRIVE_APPDATA)
                 ).setApplicationName("Tosker").build()
             )
 
@@ -508,6 +511,14 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
+            result.onFailure {
+                _uiState.update { ui ->
+                    ui.copy(
+                        calendars = emptyList(),
+                        calendarError = "캘린더 권한이 아직 없습니다. 설정에서 로그아웃 후 다시 로그인하세요."
+                    )
+                }
+            }
             result.onSuccess { calendars ->
                 val saved = settingsStore.loadCalendarId()
                 val selected = calendars.firstOrNull { it.id == saved }?.id
@@ -516,6 +527,7 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         calendars = calendars,
+                        calendarError = null,
                         selectedCalendarId = selected,
                         invitePartner = shouldInviteByDefault(calendars, selected)
                     )

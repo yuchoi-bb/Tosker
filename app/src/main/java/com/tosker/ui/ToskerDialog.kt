@@ -103,6 +103,7 @@ fun ToskerDialog(
     onAddHabit: (String) -> Unit,
     onDeleteHabit: (title: String, alsoRecords: Boolean) -> Unit,
     onRenameHabit: (oldTitle: String, newTitle: String) -> Unit,
+    onMoveHabit: (title: String, up: Boolean) -> Unit,
     onCloseHabitGrid: () -> Unit,
     onHabitListChange: (String?) -> Unit,
     onJournalListChange: (String?) -> Unit,
@@ -624,6 +625,7 @@ fun ToskerDialog(
         onAddHabit = onAddHabit,
         onDeleteHabit = onDeleteHabit,
         onRenameHabit = onRenameHabit,
+        onMoveHabit = onMoveHabit,
         onDismiss = onCloseHabitGrid
     )
 

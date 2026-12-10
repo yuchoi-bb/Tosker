@@ -12,23 +12,28 @@ data class UpdateInfo(
     val apkName: String             // 예: "tosker-v1.1.0-debug.apk"
 )
 
+/**
+ * GitHub 릴리즈에서 새 APK가 있는지 본다.
+ *
+ * Tosker와 Nautilus가 같이 쓴다. 어느 저장소를 볼지는 [repoPath]로 받는다.
+ */
 object UpdateChecker {
 
-    private const val RELEASES_API =
-        "https://api.github.com/repos/yuchoi-bb/Tosker/releases/latest"
-
     /**
-     * GitHub 최신 릴리즈를 조회하여 현재 버전보다 높으면 UpdateInfo 반환, 아니면 null.
-     * 네트워크 IO이므로 반드시 백그라운드 스레드(Dispatchers.IO)에서 호출하세요.
+     * 최신 릴리즈가 지금 버전보다 높으면 그 정보를, 아니면 null.
+     * 네트워크를 쓰므로 반드시 백그라운드 스레드에서 호출할 것.
+     *
+     * @param repoPath "소유자/저장소" (예: "yuchoi-bb/Tosker")
      */
-    fun fetchIfUpdateAvailable(currentVersionName: String): UpdateInfo? {
-        val latest = fetchLatestRelease() ?: return null
+    fun fetchIfUpdateAvailable(repoPath: String, currentVersionName: String): UpdateInfo? {
+        val latest = fetchLatestRelease(repoPath) ?: return null
         return if (isNewer(latest.versionName, currentVersionName)) latest else null
     }
 
-    private fun fetchLatestRelease(): UpdateInfo? {
+    private fun fetchLatestRelease(repoPath: String): UpdateInfo? {
+        val api = "https://api.github.com/repos/$repoPath/releases/latest"
         return runCatching {
-            val conn = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
+            val conn = (URL(api).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/vnd.github+json")
                 connectTimeout = 10_000

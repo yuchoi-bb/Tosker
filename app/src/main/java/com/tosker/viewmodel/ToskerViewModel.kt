@@ -1198,7 +1198,7 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
     fun checkForUpdate(currentVersionName: String) {
         viewModelScope.launch {
             val info = withContext(Dispatchers.IO) {
-                runCatching { UpdateChecker.fetchIfUpdateAvailable(currentVersionName) }
+                runCatching { UpdateChecker.fetchIfUpdateAvailable("yuchoi-bb/Tosker", currentVersionName) }
                     .getOrNull()
             }
             if (info != null) {

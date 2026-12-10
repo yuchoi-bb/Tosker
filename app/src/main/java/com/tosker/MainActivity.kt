@@ -33,6 +33,7 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.tosker.strava.GymGeofence
 import com.tosker.update.ApkUpdater
+import java.io.File
 import com.tosker.strava.StravaClient
 import com.tosker.ui.ToskerApp
 import com.tosker.update.UpdateInfo

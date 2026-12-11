@@ -196,7 +196,11 @@ fun SettingsDialog(
 
                 Divider()
 
-                HabitOrderSection(habits = uiState.habits, onMove = onMoveHabit)
+                HabitOrderSection(
+                    habits = uiState.habits,
+                    message = uiState.habitMessage,
+                    onMove = onMoveHabit
+                )
 
                 Divider()
 

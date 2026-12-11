@@ -53,7 +53,7 @@ fun SettingsDialog(
     strava: StravaSettings,
     partnerEmail: String,
     onPartnerEmailSave: (String) -> Unit,
-    onMoveHabit: (title: String, up: Boolean) -> Unit,
+    onApplyHabitOrder: (titles: List<String>) -> Unit,
 
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
@@ -199,7 +199,7 @@ fun SettingsDialog(
                 HabitOrderSection(
                     habits = uiState.habits,
                     message = uiState.habitMessage,
-                    onMove = onMoveHabit
+                    onApply = onApplyHabitOrder
                 )
 
                 Divider()

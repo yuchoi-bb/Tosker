@@ -103,7 +103,7 @@ fun ToskerDialog(
     onAddHabit: (String) -> Unit,
     onDeleteHabit: (title: String, alsoRecords: Boolean) -> Unit,
     onRenameHabit: (oldTitle: String, newTitle: String) -> Unit,
-    onMoveHabit: (title: String, up: Boolean) -> Unit,
+    onApplyHabitOrder: (titles: List<String>) -> Unit,
     onRefreshHabits: () -> Unit,
     onCloseHabitGrid: () -> Unit,
     onHabitListChange: (String?) -> Unit,
@@ -655,7 +655,7 @@ fun ToskerDialog(
             strava = strava,
             partnerEmail = partnerEmail,
             onPartnerEmailSave = onPartnerEmailSave,
-            onMoveHabit = onMoveHabit,
+            onApplyHabitOrder = onApplyHabitOrder,
             onSignOut = {
                 showSettings = false
                 onSignOut()

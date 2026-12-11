@@ -921,7 +921,7 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleHabitMark(habitTitle: String, date: LocalDate) = habits.toggle(habitTitle, date)
     fun addHabit(title: String) = habits.add(title)
     fun renameHabit(oldTitle: String, newTitle: String) = habits.rename(oldTitle, newTitle)
-    fun moveHabit(title: String, up: Boolean) = habits.move(title, up)
+    fun applyHabitOrder(titles: List<String>) = habits.applyOrder(titles)
 
     /** 설정 화면을 열 때 습관 목록을 최신으로 맞춘다. */
     fun refreshHabits() = habits.refreshHabits()

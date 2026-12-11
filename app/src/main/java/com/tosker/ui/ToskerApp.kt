@@ -61,6 +61,7 @@ fun ToskerApp(
             onDeleteHabit = viewModel::deleteHabit,
             onRenameHabit = viewModel::renameHabit,
             onMoveHabit = viewModel::moveHabit,
+            onRefreshHabits = viewModel::refreshHabits,
             onCloseHabitGrid = viewModel::closeHabitGrid,
             onHabitListChange = viewModel::setHabitList,
             onJournalListChange = viewModel::setJournalList,

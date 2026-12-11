@@ -104,6 +104,7 @@ fun ToskerDialog(
     onDeleteHabit: (title: String, alsoRecords: Boolean) -> Unit,
     onRenameHabit: (oldTitle: String, newTitle: String) -> Unit,
     onMoveHabit: (title: String, up: Boolean) -> Unit,
+    onRefreshHabits: () -> Unit,
     onCloseHabitGrid: () -> Unit,
     onHabitListChange: (String?) -> Unit,
     onJournalListChange: (String?) -> Unit,
@@ -180,7 +181,10 @@ fun ToskerDialog(
                     }
                     // 설정 버튼 - 클릭 시 새 설정 창 열림
                     IconButton(
-                        onClick = { showSettings = true },
+                        onClick = {
+                            onRefreshHabits()
+                            showSettings = true
+                        },
                         modifier = Modifier.size(38.dp)
                     ) {
                         Icon(
@@ -625,7 +629,6 @@ fun ToskerDialog(
         onAddHabit = onAddHabit,
         onDeleteHabit = onDeleteHabit,
         onRenameHabit = onRenameHabit,
-        onMoveHabit = onMoveHabit,
         onDismiss = onCloseHabitGrid
     )
 
@@ -652,6 +655,7 @@ fun ToskerDialog(
             strava = strava,
             partnerEmail = partnerEmail,
             onPartnerEmailSave = onPartnerEmailSave,
+            onMoveHabit = onMoveHabit,
             onSignOut = {
                 showSettings = false
                 onSignOut()

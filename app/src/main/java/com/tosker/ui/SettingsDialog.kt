@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.tosker.settings.CategoryDefaults
 import com.tosker.settings.ListConfig
 import com.tosker.viewmodel.TaskListItem
+import com.tosker.habit.HabitOrderSection
 import com.tosker.viewmodel.UiState
 import com.tosker.viewmodel.SyncState
 import com.tosker.viewmodel.orderedTaskLists
@@ -52,6 +53,7 @@ fun SettingsDialog(
     strava: StravaSettings,
     partnerEmail: String,
     onPartnerEmailSave: (String) -> Unit,
+    onMoveHabit: (title: String, up: Boolean) -> Unit,
 
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
@@ -191,6 +193,10 @@ fun SettingsDialog(
                         }
                     }
                 }
+
+                Divider()
+
+                HabitOrderSection(habits = uiState.habits, onMove = onMoveHabit)
 
                 Divider()
 

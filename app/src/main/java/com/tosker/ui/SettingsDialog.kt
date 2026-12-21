@@ -565,14 +565,14 @@ private fun StravaSection(uiState: UiState, s: StravaSettings) {
                     "오늘 기준 위치 방문이 확인됐습니다."
                 } else {
                     "오늘 기준 위치에서 확인됨: " +
-                            s.visitHoursToday.joinToString(", ") { "${'$'}it시" }
+                            s.visitHoursToday.joinToString(", ") { hour -> "${hour}시" }
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary
             )
         }
         Text(
-            "${'$'}{s.fromHour}시부터 ${'$'}{s.toHour}시까지 정시마다 지금 위치를 확인해, " +
+            "${s.fromHour}시부터 ${s.toHour}시까지 정시마다 지금 위치를 확인해, " +
                     "기준 위치 반경 안이면 그날 헬스장에 있었던 것으로 적어 둡니다. " +
                     "실내라 Strava 기록에 좌표가 없어도 이걸로 판단합니다.",
             style = MaterialTheme.typography.labelSmall,

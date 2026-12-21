@@ -1,5 +1,19 @@
 package com.tosker
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.tosker.diag.CrashReporter
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -284,6 +298,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // 앱이 갑자기 닫히면 그 이유를 적어 뒀다가 다음에 열 때 보여 준다.
+        CrashReporter.install(this)
+
         // 잠금화면 위에 표시 + 꺼진 화면 켜기 (빠른설정 타일/알림에서 바로 실행 가능)
         enableShowWhenLocked()
 
@@ -323,6 +340,33 @@ class MainActivity : ComponentActivity() {
         handleStravaRedirect(intent)
 
         setContent {
+            // 지난번에 갑자기 닫혔다면 그 이유를 보여 준다.
+            var crash by remember { mutableStateOf(CrashReporter.take(this)) }
+            crash?.let { report ->
+                AlertDialog(
+                    onDismissRequest = { crash = null },
+                    title = { Text("지난번에 앱이 닫힌 이유") },
+                    text = {
+                        Text(
+                            report,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.verticalScroll(rememberScrollState())
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val clipboard = getSystemService(ClipboardManager::class.java)
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Tosker 오류", report))
+                            Toast.makeText(this, "복사했습니다.", Toast.LENGTH_SHORT).show()
+                            crash = null
+                        }) { Text("복사") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { crash = null }) { Text("닫기") }
+                    }
+                )
+            }
+
             ToskerApp(
                 viewModel = viewModel,
                 onSignInClick = {

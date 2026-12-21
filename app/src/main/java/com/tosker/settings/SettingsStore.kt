@@ -359,7 +359,7 @@ class SettingsStore(context: Context) {
      * 예: 12,13
      */
     fun loadStravaVisitHours(date: String): List<Int> =
-        prefs.getString("strava_visit_hours_${'$'}date", null)
+        prefs.getString("strava_visit_hours_$date", null)
             ?.split(",")
             ?.mapNotNull { it.trim().toIntOrNull() }
             ?.sorted()
@@ -368,7 +368,7 @@ class SettingsStore(context: Context) {
     fun addStravaVisitHour(date: String, hour: Int) {
         val hours = (loadStravaVisitHours(date) + hour).distinct().sorted()
         prefs.edit()
-            .putString("strava_visit_hours_${'$'}date", hours.joinToString(","))
+            .putString("strava_visit_hours_$date", hours.joinToString(","))
             .apply()
     }
 

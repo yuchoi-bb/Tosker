@@ -50,15 +50,49 @@ object CrashReporter {
             if (mine.isNotBlank()) append("\n\n").append(mine)
         }
 
+        // apply() 는 비동기라 프로세스가 곧바로 죽으면 기록이 날아간다.
+        // 반드시 commit() 으로 그 자리에서 디스크에 적는다.
+        saveFull(context, stack)
+
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_REPORT, report).apply()
+            .edit().putString(KEY_REPORT, report).commit()
+
+        // 그래도 놓칠 때를 대비해 파일로도 남긴다.
+        runCatching {
+            java.io.File(context.filesDir, "last_crash.txt").outputStream().use { out ->
+                out.write(report.toByteArray())
+                out.flush()
+                out.fd.sync()
+            }
+        }
     }
 
     /** 남아 있는 오류 내용을 꺼내고 지운다. 없으면 null. */
     fun take(context: Context): String? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val report = prefs.getString(KEY_REPORT, null)
-        if (report != null) prefs.edit().remove(KEY_REPORT).apply()
-        return report?.takeIf { it.isNotBlank() }
+        val fromPrefs = prefs.getString(KEY_REPORT, null)
+        if (fromPrefs != null) prefs.edit().remove(KEY_REPORT).apply()
+
+        val file = java.io.File(context.filesDir, "last_crash.txt")
+        val fromFile = runCatching { if (file.exists()) file.readText() else null }.getOrNull()
+        runCatching { file.delete() }
+
+        return (fromPrefs ?: fromFile)?.takeIf { it.isNotBlank() }
     }
+
+    /**
+     * 전체 스택을 그대로 남긴다.
+     * 추려 낸 줄만으로 원인을 못 짚을 때 쓰려고 따로 보관한다.
+     */
+    private fun saveFull(context: Context, stack: String) {
+        runCatching {
+            java.io.File(context.filesDir, "last_crash_full.txt").writeText(stack)
+        }
+    }
+
+    /** 전체 스택(있으면). */
+    fun fullReport(context: Context): String? = runCatching {
+        java.io.File(context.filesDir, "last_crash_full.txt")
+            .takeIf { it.exists() }?.readText()
+    }.getOrNull()
 }

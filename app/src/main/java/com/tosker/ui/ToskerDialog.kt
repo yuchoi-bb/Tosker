@@ -767,8 +767,7 @@ private fun CalendarCircleRow(
             color = if (errorMessage != null) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.outline
         )
-        return
-    }
+    } else {
 
     val circleSize = if (calendars.size >= 5) 40.dp else 52.dp
     Row(
@@ -815,6 +814,7 @@ private fun CalendarCircleRow(
                 )
             }
         }
+    }
     }
 }
 

@@ -50,6 +50,8 @@ class BootReceiver : BroadcastReceiver() {
             HabitReminder.apply(context)
             // 재부팅하면 지오펜스도 사라지므로 다시 건다.
             com.tosker.strava.GymGeofence.register(context)
+            // 정시 위치 확인도 다시 건다.
+            com.tosker.strava.GymCheckIn.schedule(context)
         }
     }
 }

@@ -86,6 +86,7 @@ fun ToskerApp(
                 onSaveGymPlace = onSaveGymPlace,
                 geofenceWarning = viewModel.geofenceWarning(),
                 visitedToday = viewModel.stravaVisitedToday(),
+                visitHoursToday = viewModel.stravaVisitHoursToday(),
                 onSaveRule = viewModel::saveStravaRule,
                 onCheckNow = { viewModel.checkStravaAndAddTask() }
             ),

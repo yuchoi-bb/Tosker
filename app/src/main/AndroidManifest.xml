@@ -83,6 +83,11 @@
             android:name=".reminder.HabitReminderReceiver"
             android:exported="false" />
 
+        <!-- 정시마다 위치를 확인해 헬스장에 있었는지 적어 둔다 -->
+        <receiver
+            android:name=".strava.GymCheckInReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".strava.GymGeofenceReceiver"
             android:exported="false" />

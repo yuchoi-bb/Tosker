@@ -353,6 +353,25 @@ class SettingsStore(context: Context) {
     fun loadJournalDraft(date: String): String? =
         prefs.getString("journal_draft_$date", null)?.takeIf { it.isNotBlank() }
 
+    /**
+     * 그날 헬스장에서 확인된 시각들.
+     * 정시마다 위치를 확인해 범위 안이면 그 시각을 적어 둔다.
+     * 예: 12,13
+     */
+    fun loadStravaVisitHours(date: String): List<Int> =
+        prefs.getString("strava_visit_hours_${'$'}date", null)
+            ?.split(",")
+            ?.mapNotNull { it.trim().toIntOrNull() }
+            ?.sorted()
+            .orEmpty()
+
+    fun addStravaVisitHour(date: String, hour: Int) {
+        val hours = (loadStravaVisitHours(date) + hour).distinct().sorted()
+        prefs.edit()
+            .putString("strava_visit_hours_${'$'}date", hours.joinToString(","))
+            .apply()
+    }
+
     fun loadStravaVisitDate(): String? = prefs.getString(KEY_STRAVA_VISIT, null)
 
     fun saveStravaVisitDate(date: String) {

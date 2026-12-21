@@ -31,6 +31,7 @@ import com.google.api.services.tasks.TasksScopes
 import com.tosker.reminder.HabitReminder
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.tosker.strava.GymCheckIn
 import com.tosker.strava.GymGeofence
 import com.tosker.update.ApkUpdater
 import java.io.File
@@ -318,6 +319,7 @@ class MainActivity : ComponentActivity() {
 
         viewModel.refreshStravaConnected()
         GymGeofence.register(this)
+        GymCheckIn.schedule(this)
         handleStravaRedirect(intent)
 
         setContent {

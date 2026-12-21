@@ -29,6 +29,7 @@ import com.tosker.habit.HabitGridState
 import com.tosker.habit.parseDueDate
 import com.tosker.settings.SettingsStore
 import com.tosker.settings.ShortcutConfig
+import com.tosker.strava.GymCheckIn
 import com.tosker.strava.GymGeofence
 import com.tosker.strava.StravaAutoCheck
 import com.tosker.strava.StravaClient
@@ -752,6 +753,7 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
         settingsStore.saveStravaTargetList(targetList)
         // 반경·시간대가 바뀌었을 수 있으니 지오펜스를 다시 건다.
         GymGeofence.register(getApplication())
+        GymCheckIn.schedule(getApplication())
     }
 
     fun clearStravaMessage() {
@@ -869,11 +871,16 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
         settingsStore.saveStravaPlace(lat, lng)
         // 위치가 바뀌었으니 지오펜스를 다시 건다.
         GymGeofence.register(getApplication())
+        GymCheckIn.schedule(getApplication())
         _uiState.update { it.copy(stravaState = StravaState.Message(message)) }
     }
 
     fun stravaVisitedToday(): Boolean =
         settingsStore.loadStravaVisitDate() == LocalDate.now().toString()
+
+    /** 오늘 정시 확인에서 기준 위치 안이었던 시각들 */
+    fun stravaVisitHoursToday(): List<Int> =
+        settingsStore.loadStravaVisitHours(LocalDate.now().toString())
 
     /** 설정 화면에 보여줄 지오펜스 안내 문구 (문제 없으면 null) */
     fun geofenceWarning(): String? =

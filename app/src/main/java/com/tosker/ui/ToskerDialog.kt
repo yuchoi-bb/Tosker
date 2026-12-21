@@ -148,7 +148,14 @@ fun ToskerDialog(
         onDismissRequest = onDismiss,
         // 기본 창이 좁아 글자가 줄바꿈되므로 화면 폭을 거의 다 쓴다.
         modifier = Modifier.fillMaxWidth(0.97f),
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        // 바깥 터치로는 닫지 않는다.
+        // 이 창의 "닫기"는 곧 앱 종료(finish)라서, 설정창 같은 다른 창이
+        // 위에 뜰 때 바깥 터치로 받아들여 앱이 그대로 꺼지는 일이 있었다.
+        // 닫을 때는 오른쪽 위 ✕ 를 쓰거나 뒤로 가기를 누른다.
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false
+        ),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),

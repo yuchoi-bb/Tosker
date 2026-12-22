@@ -84,6 +84,7 @@ fun ToskerApp(
                 onDisconnect = viewModel::disconnectStrava,
                 onPickPlace = viewModel::loadStravaActivitiesForPlace,
                 onSaveGymPlace = onSaveGymPlace,
+                onMarkAtGym = viewModel::markAtGymNow,
                 geofenceWarning = viewModel.geofenceWarning(),
                 visitedToday = viewModel.stravaVisitedToday(),
                 visitHoursToday = viewModel.stravaVisitHoursToday(),

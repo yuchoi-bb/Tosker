@@ -875,6 +875,23 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(stravaState = StravaState.Message(message)) }
     }
 
+    /**
+     * 지금 헬스장에 있다고 직접 표시한다.
+     * 정시 확인이 권한·절전 때문에 놓쳤을 때 쓰는 수동 방법이다.
+     */
+    fun markAtGymNow() {
+        val today = LocalDate.now()
+        settingsStore.saveStravaVisitDate(today.toString())
+        settingsStore.addStravaVisitHour(today.toString(), LocalTime.now().hour)
+        _uiState.update {
+            it.copy(
+                stravaState = StravaState.Message(
+                    "오늘 헬스장에 있었다고 표시했습니다. \"지금 확인\"을 누르면 등록됩니다."
+                )
+            )
+        }
+    }
+
     fun stravaVisitedToday(): Boolean =
         settingsStore.loadStravaVisitDate() == LocalDate.now().toString()
 
@@ -909,8 +926,8 @@ class ToskerViewModel(application: Application) : AndroidViewModel(application) 
                     StravaState.Message(result.message, true)
                 StravaAutoCheck.Result.AlreadyDone ->
                     StravaState.Message("오늘은 이미 등록했습니다.")
-                StravaAutoCheck.Result.NoMatch ->
-                    StravaState.Message("조건에 맞는 오늘 활동이 없습니다.")
+                is StravaAutoCheck.Result.NoMatch ->
+                    StravaState.Message(result.reason)
                 is StravaAutoCheck.Result.Added ->
                     StravaState.Message("「${result.activityName}」 확인 → '${result.title}' 등록됨")
             }

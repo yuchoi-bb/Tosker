@@ -436,6 +436,7 @@ data class StravaSettings(
     val onDisconnect: () -> Unit,
     val onPickPlace: () -> Unit,
     val onSaveGymPlace: () -> Unit,
+    val onMarkAtGym: () -> Unit,
     val geofenceWarning: String?,
     val visitedToday: Boolean,
     val visitHoursToday: List<Int>,
@@ -551,6 +552,19 @@ private fun StravaSection(uiState: UiState, s: StravaSettings) {
                 modifier = Modifier.weight(1f)
             )
             TextButton(onClick = s.onSaveGymPlace) { Text("현재 위치로 저장") }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "정시 확인이 놓쳤을 때, 헬스장에서 직접 눌러 두면 됩니다.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = s.onMarkAtGym) { Text("지금 여기 있음") }
         }
         s.geofenceWarning?.let { warning ->
             Text(

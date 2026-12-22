@@ -28,7 +28,8 @@ object StravaAutoCheck {
         /** 설정이 덜 됐다. 자동 실행에서는 조용히 넘어간다. */
         data class NotConfigured(val message: String) : Result()
         object AlreadyDone : Result()
-        object NoMatch : Result()
+        /** 조건에 맞는 활동이 없다. [reason] 에 왜 그런지 적는다. */
+        data class NoMatch(val reason: String) : Result()
         data class Added(val title: String, val activityName: String) : Result()
         data class Failed(val message: String) : Result()
     }
@@ -62,19 +63,42 @@ object StravaAutoCheck {
 
         return runCatching {
             val token = freshAccessToken(store)
-            val matched = StravaClient.listActivities(token, today).firstOrNull { act ->
-                if (act.startLocal.toLocalDate() != today) return@firstOrNull false
-                if (act.startLocal.hour !in fromHour until toHour) return@firstOrNull false
+            // 1단계: 오늘 그 시간대에 한 활동을 먼저 모은다.
+            val inWindow = StravaClient.listActivities(token, today).filter { act ->
+                act.startLocal.toLocalDate() == today &&
+                        act.startLocal.hour in fromHour until toHour
+            }
+            if (inWindow.isEmpty()) {
+                return@runCatching Result.NoMatch(
+                    "오늘 ${'$'}fromHour시~${'$'}toHour시 사이에 시작한 Strava 활동이 없습니다."
+                )
+            }
 
+            // 2단계: 그중 장소까지 맞는 것을 고른다.
+            val visitedToday = store.loadStravaVisitDate() == today.toString()
+            val matched = inWindow.firstOrNull { act ->
                 val lat = act.latitude
                 val lng = act.longitude
                 if (lat != null && lng != null) {
                     distanceMeters(place.first, place.second, lat, lng) <= radius
                 } else {
-                    // 실내 활동: 폰이 그 시간대에 거기 있었는지로 판단한다.
-                    store.loadStravaVisitDate() == today.toString()
+                    // 실내 활동은 좌표가 없다. 폰이 그날 거기 있었는지로 판단한다.
+                    visitedToday
                 }
-            } ?: return@runCatching Result.NoMatch
+            }
+
+            if (matched == null) {
+                val names = inWindow.joinToString(", ") { it.name }
+                return@runCatching Result.NoMatch(
+                    if (!visitedToday) {
+                        "「${'$'}names」은(는) 찾았지만, 오늘 기준 위치에서 확인된 기록이 없습니다. " +
+                                "위치 권한이 \"항상 허용\"인지 확인하거나, " +
+                                "헬스장에 있을 때 \"지금 여기 있음\"을 눌러 주세요."
+                    } else {
+                        "「${'$'}names」은(는) 찾았지만 기준 위치 반경(${'$'}{radius}m) 밖에서 한 활동입니다."
+                    }
+                )
+            }
 
             val title = titleTemplate.replace(
                 "{날짜}",
